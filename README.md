@@ -1,4 +1,8 @@
-# Reflex
+# Reflex — Blackout
+
+The default game is **[Spider-Man • Blackout](docs/blackout/README.md)**, a full-body rooftop chase to Oscorp Tower with Miles Morales and Gwen Stacy. Choose a six-minute mission, an endless run or a timed workout. The link includes controls, actual 3D frames, development notes and Suno prompts. The classic game remains at [classic.html](classic.html).
+
+## Classic runner
 
 Real-time, webcam-tracked 3D cardio endless runner built with **Three.js**, **MediaPipe BlazePose Lite (WebGL GPU)**, and **TypeScript + Vite**.
 
@@ -11,7 +15,7 @@ npm install
 npm run dev
 ```
 
-Open the local Vite URL in Chrome or Edge, click **Start with Webcam**, step ~1.5–2.5 m back until your shoulders & torso are visible, hold still for ~0.75 s to lock calibration, and run!
+Open the local Vite URL in Chrome or Edge and choose Classic runner for the original game, click **Start with Webcam**, step ~1.5–2.5 m back until your shoulders & torso are visible, hold still for ~0.75 s to lock calibration, and run!
 
 Keyboard controls (`A/D` or `←/→`, `W/↑/Space` Jump, `S/↓` Duck, `P/Esc` Pause, `M` Mute, `C` Calibrate) are always active alongside webcam tracking.
 
