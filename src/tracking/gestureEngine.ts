@@ -21,6 +21,9 @@ export type CalibrationPhase =
 export interface GestureDebugState {
   lane: Lane;
   isDucking: boolean;
+  handsOverhead: boolean;
+  leftPunchCharge: number; // 0..1 visual meter for PiP
+  rightPunchCharge: number; // 0..1 visual meter for PiP
   filteredX: number;
   filteredTopY: number;
   filteredCenterY: number;
@@ -76,6 +79,43 @@ export class GestureEngine {
   private lastLaneChangeDir: -1 | 0 | 1 = 0;
   private lastLateralBurstAtMs = -10000;
   private lastDetectedAtMs = -10000;
+
+  // Orthogonal Upper-Body States (Boxing Punch + Spider-Man Web-Swing)
+  private leftPunchArmed = true;
+  private rightPunchArmed = true;
+  private lastLeftPunchAtMs = -10000;
+  private lastRightPunchAtMs = -10000;
+  private lastAnyPunchAtMs = -10000;
+  private leftPeakForwardM = 0;
+  private rightPeakForwardM = 0;
+  private prevLeftForwardM: number | null = null;
+  private prevRightForwardM: number | null = null;
+  private prevLeftRelX: number | null = null;
+  private prevLeftRelY: number | null = null;
+  private prevRightRelX: number | null = null;
+  private prevRightRelY: number | null = null;
+  private leftForwardVel = 0;
+  private rightForwardVel = 0;
+  private leftRelSpeed3D = 0;
+  private rightRelSpeed3D = 0;
+  private lastLeftForwardM = 0;
+  private lastRightForwardM = 0;
+  private lastLeftReachM = 0;
+  private lastRightReachM = 0;
+  private lastLeftElbowDeg = 90;
+  private lastRightElbowDeg = 90;
+  private lastLeftAboveNose = -1;
+  private lastRightAboveNose = -1;
+  private lastLeftAboveShoulder = -1;
+  private lastRightAboveShoulder = -1;
+  private lastLeftArmVisible = false;
+  private lastRightArmVisible = false;
+
+  private swingArmed = true;
+  private lastSwingAtMs = -10000;
+  private lastOverheadAtMs = -10000;
+  private handsOverheadNow = false;
+  private prevMaxWristAboveNose: number | null = null;
 
   // Biomechanics streaks & persistence timers
   private upwardStreak = 0;
@@ -142,6 +182,10 @@ export class GestureEngine {
     return this.isDucking;
   }
 
+  get handsOverhead(): boolean {
+    return this.handsOverheadNow;
+  }
+
   resetMotionState(): void {
     this.xFilter.reset();
     this.topYFilter.reset();
@@ -162,6 +206,29 @@ export class GestureEngine {
     this.vy = 0;
     this.lastUpDisp = 0;
     this.lastDxNorm = 0;
+
+    // Reset arm kinematics state
+    this.leftPunchArmed = true;
+    this.rightPunchArmed = true;
+    this.leftPeakForwardM = 0;
+    this.rightPeakForwardM = 0;
+    this.prevLeftForwardM = null;
+    this.prevRightForwardM = null;
+    this.prevLeftRelX = null;
+    this.prevLeftRelY = null;
+    this.prevRightRelX = null;
+    this.prevRightRelY = null;
+    this.leftForwardVel = 0;
+    this.rightForwardVel = 0;
+    this.leftRelSpeed3D = 0;
+    this.rightRelSpeed3D = 0;
+    this.lastLeftForwardM = 0;
+    this.lastRightForwardM = 0;
+    this.lastLeftReachM = 0;
+    this.lastRightReachM = 0;
+    this.swingArmed = true;
+    this.handsOverheadNow = false;
+    this.prevMaxWristAboveNose = null;
   }
 
   beginCalibration(_nowMs: number, durationMs = 750): void {
@@ -351,13 +418,14 @@ export class GestureEngine {
     // Zero-lag instantaneous velocities from raw frame-to-frame delta
     let vx = 0;
     let vy = 0;
+    let dtSec = 0.033;
     if (
       this.prevTimestampMs !== null &&
       this.prevRawX !== null &&
       this.prevRawTopY !== null &&
       this.prevRawCenterY !== null
     ) {
-      const dtSec = clamp((now - this.prevTimestampMs) / 1000, 0.008, 0.12);
+      dtSec = clamp((now - this.prevTimestampMs) / 1000, 0.008, 0.12);
       vx = (sample.centerX - this.prevRawX) / dtSec;
       const vyTop = (sample.topY - this.prevRawTopY) / dtSec;
       const vyCenter = (sample.centerY - this.prevRawCenterY) / dtSec;
@@ -378,6 +446,290 @@ export class GestureEngine {
     // never pushes jump/duck thresholds unrealistically far)
     const scale = clamp(this.profile.bodySpan, 0.15, 0.48);
     const invSens = 1 / this.sensitivity;
+
+    // -----------------------------------------------------------------------
+    // 0. ORTHOGONAL UPPER-BODY DETECTION (Spider-Man Web-Swing & Boxing Punch)
+    //    Runs before torso jump so raising arms overhead protects against
+    //    shoulder-shrug false jumps!
+    // -----------------------------------------------------------------------
+    if (sample.armData) {
+      const arm = sample.armData;
+      this.lastLeftForwardM = arm.leftForwardM;
+      this.lastRightForwardM = arm.rightForwardM;
+      this.lastLeftReachM = arm.leftReachM ?? Math.max(0, arm.leftForwardM);
+      this.lastRightReachM = arm.rightReachM ?? Math.max(0, arm.rightForwardM);
+      this.lastLeftElbowDeg = arm.leftElbowDeg;
+      this.lastRightElbowDeg = arm.rightElbowDeg;
+      this.lastLeftAboveNose = arm.leftWristAboveNose;
+      this.lastRightAboveNose = arm.rightWristAboveNose;
+      this.lastLeftAboveShoulder = arm.leftWristAboveShoulder;
+      this.lastRightAboveShoulder = arm.rightWristAboveShoulder;
+      this.lastLeftArmVisible = arm.leftVisible;
+      this.lastRightArmVisible = arm.rightVisible;
+
+      // Compute per-hand 3D forward punch velocity AND total 3D relative wrist speed
+      // (relative to shoulder, so jumping/sidestepping doesn't inflate arm speed,
+      //  while straight jabs, crosses, AND boxing hooks all spike cleanly!)
+      this.leftForwardVel =
+        this.prevLeftForwardM !== null && arm.leftVisible
+          ? (arm.leftForwardM - this.prevLeftForwardM) / dtSec
+          : 0;
+      this.rightForwardVel =
+        this.prevRightForwardM !== null && arm.rightVisible
+          ? (arm.rightForwardM - this.prevRightForwardM) / dtSec
+          : 0;
+
+      if (
+        arm.leftVisible &&
+        this.prevLeftForwardM !== null &&
+        arm.leftRelX !== undefined &&
+        arm.leftRelY !== undefined &&
+        this.prevLeftRelX !== null &&
+        this.prevLeftRelY !== null
+      ) {
+        const dx = arm.leftRelX - this.prevLeftRelX;
+        const dy = arm.leftRelY - this.prevLeftRelY;
+        const dz = arm.leftForwardM - this.prevLeftForwardM;
+        this.leftRelSpeed3D = Math.hypot(dx, dy, dz) / dtSec;
+      } else {
+        this.leftRelSpeed3D = Math.abs(this.leftForwardVel);
+      }
+
+      if (
+        arm.rightVisible &&
+        this.prevRightForwardM !== null &&
+        arm.rightRelX !== undefined &&
+        arm.rightRelY !== undefined &&
+        this.prevRightRelX !== null &&
+        this.prevRightRelY !== null
+      ) {
+        const dx = arm.rightRelX - this.prevRightRelX;
+        const dy = arm.rightRelY - this.prevRightRelY;
+        const dz = arm.rightForwardM - this.prevRightForwardM;
+        this.rightRelSpeed3D = Math.hypot(dx, dy, dz) / dtSec;
+      } else {
+        this.rightRelSpeed3D = Math.abs(this.rightForwardVel);
+      }
+
+      this.prevLeftForwardM = arm.leftVisible ? arm.leftForwardM : null;
+      this.prevRightForwardM = arm.rightVisible ? arm.rightForwardM : null;
+      this.prevLeftRelX =
+        arm.leftVisible && arm.leftRelX !== undefined ? arm.leftRelX : null;
+      this.prevLeftRelY =
+        arm.leftVisible && arm.leftRelY !== undefined ? arm.leftRelY : null;
+      this.prevRightRelX =
+        arm.rightVisible && arm.rightRelX !== undefined ? arm.rightRelX : null;
+      this.prevRightRelY =
+        arm.rightVisible && arm.rightRelY !== undefined ? arm.rightRelY : null;
+
+      // --- A. SPIDER-MAN WEB-SWING (Hands high overhead + pull-down or double-hand web-reach) ---
+      const leftHigh = arm.leftVisible ? arm.leftWristAboveNose : -2;
+      const rightHigh = arm.rightVisible ? arm.rightWristAboveNose : -2;
+      const maxHigh = Math.max(leftHigh, rightHigh);
+      const bothHandsAboveNose =
+        arm.leftVisible &&
+        arm.rightVisible &&
+        leftHigh > 0.14 * invSens &&
+        rightHigh > 0.14 * invSens;
+      // Require genuinely overhead (>0.22 single-hand, or >0.14 both hands) so eye-level jabs
+      // retracting back to boxing guard never misfire a Web-Swing!
+      this.handsOverheadNow = bothHandsAboveNose || maxHigh > 0.22 * invSens;
+      if (this.handsOverheadNow) {
+        this.lastOverheadAtMs = now;
+      }
+
+      const wristVertVel =
+        this.prevMaxWristAboveNose !== null && maxHigh > -1.5
+          ? (maxHigh - this.prevMaxWristAboveNose) / dtSec
+          : 0;
+      this.prevMaxWristAboveNose = maxHigh > -1.5 ? maxHigh : null;
+
+      if (!this.swingArmed && maxHigh < 0.04 && now - this.lastSwingAtMs > 280) {
+        this.swingArmed = true;
+      }
+
+      const swingCooldownOk = now - this.lastSwingAtMs >= 420;
+      const recentSinglePunchGuard =
+        !bothHandsAboveNose && now - this.lastAnyPunchAtMs < 220;
+      if (this.swingArmed && swingCooldownOk && !recentSinglePunchGuard) {
+        // Mode 1: Classic Spider-Man pull-down from hands-high overhead!
+        const wasRecentlyOverhead = now - this.lastOverheadAtMs <= 460;
+        const overheadPullDown =
+          wasRecentlyOverhead &&
+          wristVertVel < -1.1 * invSens &&
+          maxHigh > -0.45;
+
+        // Mode 2: Instant web-shoot reach (both hands clearly above head, or one hand shot high up!)
+        const bothHandsHigh =
+          arm.leftVisible &&
+          arm.rightVisible &&
+          leftHigh > 0.16 * invSens &&
+          rightHigh > 0.16 * invSens;
+        const oneHandHighShoot =
+          maxHigh > 0.28 * invSens && wristVertVel > 0.55 * invSens;
+
+        if (overheadPullDown || bothHandsHigh || oneHandHighShoot) {
+          this.swingArmed = false;
+          this.lastSwingAtMs = now;
+          const hand =
+            arm.leftVisible && arm.rightVisible && leftHigh > 0.1 && rightHigh > 0.1
+              ? 'both'
+              : leftHigh >= rightHigh
+                ? 'left'
+                : 'right';
+          actions.push({
+            kind: 'swing',
+            hand,
+            source: 'webcam',
+            timestampMs: now,
+            strength: Math.max(1, maxHigh / 0.25),
+          });
+        }
+      }
+
+      // --- B. BOXING PUNCH (Jabs, Crosses, AND Hooks — guard-stance & foreshortening friendly!) ---
+      // Track peak forward reach after a punch so pulling back to a boxing guard (~0.24m)
+      // cleanly re-arms the fist without requiring dropping hands to your waist!
+      if (!this.leftPunchArmed) {
+        this.leftPeakForwardM = Math.max(this.leftPeakForwardM, arm.leftForwardM);
+        if (
+          arm.leftForwardM < 0.22 ||
+          arm.leftForwardM < this.leftPeakForwardM - 0.055 ||
+          this.leftForwardVel < -0.25 ||
+          now - this.lastLeftPunchAtMs >= 260
+        ) {
+          this.leftPunchArmed = true;
+        }
+      }
+      if (!this.rightPunchArmed) {
+        this.rightPeakForwardM = Math.max(
+          this.rightPeakForwardM,
+          arm.rightForwardM
+        );
+        if (
+          arm.rightForwardM < 0.22 ||
+          arm.rightForwardM < this.rightPeakForwardM - 0.055 ||
+          this.rightForwardVel < -0.25 ||
+          now - this.lastRightPunchAtMs >= 260
+        ) {
+          this.rightPunchArmed = true;
+        }
+      }
+
+      // Only suppress punches during an active Spider-Man overhead web-swing or while
+      // raising BOTH hands straight upward toward an overhead web-shoot!
+      const raisingBothHandsUp =
+        arm.leftVisible &&
+        arm.rightVisible &&
+        leftHigh > -0.1 &&
+        rightHigh > -0.1 &&
+        wristVertVel > 2.4 * invSens;
+      const activeOverheadSwingPose =
+        bothHandsAboveNose ||
+        raisingBothHandsUp ||
+        now - this.lastSwingAtMs < 240;
+
+      const tryHandPunch = (
+        side: 'left' | 'right',
+        visible: boolean,
+        armed: boolean,
+        lastSideAtMs: number,
+        forwardM: number,
+        forwardVel: number,
+        relSpeed3D: number,
+        reachM: number,
+        elbowDeg: number,
+        aboveNose: number,
+        aboveShoulder: number
+      ): boolean => {
+        if (!visible || !armed || activeOverheadSwingPose) return false;
+        // Must be in boxing strike zone: chest-to-forehead height (blocks waist/running arm swing
+        // AND blocks reaching way overhead for a Spider-Man web-swing!)
+        if (aboveShoulder < -0.38 || aboveNose > 0.34) return false;
+        if (now - lastSideAtMs < 190 || now - this.lastAnyPunchAtMs < 45) {
+          return false;
+        }
+
+        // 1) Crisp forward jab / cross (works even when 2D webcam foreshortens elbow angle to ~95-125deg!)
+        const forwardJab =
+          forwardM > 0.23 * invSens &&
+          forwardVel > 0.55 * invSens &&
+          elbowDeg > 90;
+
+        // 2) Boxing hook / cross snap (fast 3D wrist snap relative to shoulder in front of chest/face)
+        const hookSnap =
+          relSpeed3D > 1.35 * invSens &&
+          (forwardM > 0.17 * invSens || reachM > 0.42 * invSens) &&
+          elbowDeg > 82;
+
+        // 3) Deep forward thrust extension
+        const fullExtension =
+          forwardM > 0.32 * invSens &&
+          forwardVel > 0.18 * invSens &&
+          elbowDeg > 110;
+
+        if (!forwardJab && !hookSnap && !fullExtension) return false;
+
+        actions.push({
+          kind: 'punch',
+          hand: side,
+          source: 'webcam',
+          timestampMs: now,
+          strength: Math.max(forwardM / 0.32, relSpeed3D / 1.4),
+        });
+        return true;
+      };
+
+      if (
+        tryHandPunch(
+          'left',
+          arm.leftVisible,
+          this.leftPunchArmed,
+          this.lastLeftPunchAtMs,
+          arm.leftForwardM,
+          this.leftForwardVel,
+          this.leftRelSpeed3D,
+          this.lastLeftReachM,
+          arm.leftElbowDeg,
+          arm.leftWristAboveNose,
+          arm.leftWristAboveShoulder
+        )
+      ) {
+        this.leftPunchArmed = false;
+        this.leftPeakForwardM = arm.leftForwardM;
+        this.lastLeftPunchAtMs = now;
+        this.lastAnyPunchAtMs = now;
+      }
+
+      if (
+        tryHandPunch(
+          'right',
+          arm.rightVisible,
+          this.rightPunchArmed,
+          this.lastRightPunchAtMs,
+          arm.rightForwardM,
+          this.rightForwardVel,
+          this.rightRelSpeed3D,
+          this.lastRightReachM,
+          arm.rightElbowDeg,
+          arm.rightWristAboveNose,
+          arm.rightWristAboveShoulder
+        )
+      ) {
+        this.rightPunchArmed = false;
+        this.rightPeakForwardM = arm.rightForwardM;
+        this.lastRightPunchAtMs = now;
+        this.lastAnyPunchAtMs = now;
+      }
+    } else {
+      this.handsOverheadNow = false;
+      this.leftForwardVel = 0;
+      this.rightForwardVel = 0;
+      this.leftRelSpeed3D = 0;
+      this.rightRelSpeed3D = 0;
+      this.lastLeftArmVisible = false;
+      this.lastRightArmVisible = false;
+    }
 
     const upDisp =
       ((this.profile.neutralTopY - fTopY) * 0.65 +
@@ -584,12 +936,20 @@ export class GestureEngine {
       now - this.lastLaneChangeAtMs < 240 ||
       now - this.lastLateralBurstAtMs < 110;
 
+    // Shoulder-shrug guard: raising both arms high overhead naturally lifts shoulders ~3-5cm.
+    // Suppress soft/velocity jumps while hands are overhead so web-swinging never fires a false jump!
+    const overheadShoulderShrugGuard =
+      this.handsOverheadNow ||
+      now - this.lastOverheadAtMs < 220 ||
+      now - this.lastSwingAtMs < 260;
+
     if (this.jumpArmed && !this.isDucking && jumpCooldownOk) {
       // Frame-1 instant trigger on unmistakable athletic takeoff (eliminates 30fps streak lag
       // while rejecting small 1-frame landmark glitches)
       const crispLaunch =
         !postDuckStandupGuard &&
         !isSidewaysHop &&
+        !overheadShoulderShrugGuard &&
         upVel > crispJumpVelThresh &&
         Math.max(upDisp, rawUpDisp) > crispJumpMinDisp;
 
@@ -597,6 +957,7 @@ export class GestureEngine {
       const softLaunch =
         !postDuckStandupGuard &&
         !isSidewaysHop &&
+        !overheadShoulderShrugGuard &&
         this.upwardStreak >= 2 &&
         upVel > softJumpVelThresh &&
         Math.max(upDisp, rawUpDisp) > jumpMinDisp;
@@ -609,6 +970,7 @@ export class GestureEngine {
         inJumpChainWindow &&
         !postDuckStandupGuard &&
         !isSidewaysHop &&
+        !overheadShoulderShrugGuard &&
         upVel > 1.05 * invSens &&
         Math.max(upDisp, rawUpDisp) > 0.08 * invSens;
 
@@ -617,7 +979,9 @@ export class GestureEngine {
         vy < 0.35 &&
         (isSidewaysHop
           ? upDisp > 0.48 * invSens
-          : upDisp > jumpHeightThresh);
+          : overheadShoulderShrugGuard
+            ? upDisp > 0.3 * invSens
+            : upDisp > jumpHeightThresh);
 
       if (crispLaunch || softLaunch || chainJump || clearHeight) {
         this.jumpArmed = false;
@@ -695,6 +1059,38 @@ export class GestureEngine {
       else if (this.vx > 0.26 * invSens) shiftingLaneDir = 1;
     }
 
+    const leftPunching =
+      active &&
+      this.lastLeftArmVisible &&
+      this.lastLeftAboveShoulder >= -0.38 &&
+      this.lastLeftAboveNose <= 0.34 &&
+      this.lastLeftElbowDeg > 82 &&
+      ((this.lastLeftForwardM > 0.2 * invSens &&
+        this.leftForwardVel > 0.38 * invSens) ||
+        (this.leftRelSpeed3D > 1.15 * invSens &&
+          this.lastLeftForwardM > 0.16 * invSens));
+    const rightPunching =
+      active &&
+      this.lastRightArmVisible &&
+      this.lastRightAboveShoulder >= -0.38 &&
+      this.lastRightAboveNose <= 0.34 &&
+      this.lastRightElbowDeg > 82 &&
+      ((this.lastRightForwardM > 0.2 * invSens &&
+        this.rightForwardVel > 0.38 * invSens) ||
+        (this.rightRelSpeed3D > 1.15 * invSens &&
+          this.lastRightForwardM > 0.16 * invSens));
+
+    const isPunchingForward = leftPunching || rightPunching;
+    const punchHand: 'left' | 'right' | null = isPunchingForward
+      ? this.leftRelSpeed3D >= this.rightRelSpeed3D && leftPunching
+        ? 'left'
+        : 'right'
+      : null;
+
+    const handsOverhead =
+      active &&
+      (this.handsOverheadNow || nowMs - this.lastOverheadAtMs < 240);
+
     return {
       timestampMs: nowMs,
       active,
@@ -705,6 +1101,9 @@ export class GestureEngine {
       isRisingForJump,
       isDroppingForDuck,
       shiftingLaneDir,
+      handsOverhead,
+      isPunchingForward,
+      punchHand,
     };
   }
 
@@ -718,6 +1117,13 @@ export class GestureEngine {
     return {
       lane: this.currentLane,
       isDucking: this.isDucking,
+      handsOverhead: this.handsOverheadNow,
+      leftPunchCharge: this.lastLeftArmVisible
+        ? clamp(this.lastLeftForwardM / 0.36, 0, 1)
+        : 0,
+      rightPunchCharge: this.lastRightArmVisible
+        ? clamp(this.lastRightForwardM / 0.36, 0, 1)
+        : 0,
       filteredX: this.filteredX,
       filteredTopY: this.filteredTopY,
       filteredCenterY: this.filteredCenterY,

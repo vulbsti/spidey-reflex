@@ -36,12 +36,16 @@ const EARLY_REJUMP_HEIGHT = 0.72;
 const MAX_HEARTS = 3;
 const STUMBLE_INVULN_SEC = 1.35;
 const HEART_RECHARGE_DIST_M = 200;
+const SWING_DURATION_SEC = 0.72;
+const SWING_PEAK_HEIGHT = 3.25;
+const PUNCH_ANIM_SEC = 0.24;
+const PUNCH_SMASH_WINDOW_SEC = 0.28;
 
 export interface GameCallbacks {
   onSnapshot: (snap: GameSnapshot) => void;
   onActionCallout?: (
     label: string,
-    accent: 'jump' | 'duck' | 'lane' | 'coin' | 'stumble'
+    accent: 'jump' | 'duck' | 'lane' | 'coin' | 'stumble' | 'punch' | 'swing'
   ) => void;
 }
 
@@ -69,6 +73,18 @@ export class GameEngine {
   private jumpBufferTimer = 0;
   private liveIntent: LiveMotionIntent | null = null;
 
+  // Spidey prototype upper-body action states (Boxing Punch & Spider-Man Web-Swing)
+  private armActionsEnabled = true;
+  private punchTimer = 0;
+  private punchActiveTimer = 0;
+  private punchHand: 'left' | 'right' = 'right';
+  private isSwinging = false;
+  private swingElapsed = 0;
+  private swingDuration = SWING_DURATION_SEC;
+  private swingTargetObsId: number | null = null;
+  private swingAnchorZ: number | null = null;
+  private swingAnchorY = 6.3;
+
   // 3-Heart stumble recovery state
   private hearts = MAX_HEARTS;
   private invulnTimer = 0;
@@ -83,7 +99,14 @@ export class GameEngine {
   private coinsCollected = 0;
   private comboCount = 0;
   private comboMultiplier = 1;
-  private cardio: CardioStats = { jumps: 0, ducks: 0, dodges: 0, kcal: 0 };
+  private cardio: CardioStats = {
+    jumps: 0,
+    ducks: 0,
+    dodges: 0,
+    punches: 0,
+    swings: 0,
+    kcal: 0,
+  };
 
   // World entities
   private nextEntityId = 1;
@@ -91,6 +114,7 @@ export class GameEngine {
   private coins: CoinVisual[] = [];
   private nextSpawnDistance = 26;
   private lastPatternIndex = -1;
+  private patternSequenceCount = 0;
   private lastSafeLane: Lane = 0;
   private lastSnapshotEmitMs = 0;
 
@@ -130,6 +154,13 @@ export class GameEngine {
     this.duckHeldByKeyboard = false;
     this.duckMinTimer = 0;
     this.jumpBufferTimer = 0;
+    this.punchTimer = 0;
+    this.punchActiveTimer = 0;
+    this.punchHand = 'right';
+    this.isSwinging = false;
+    this.swingElapsed = 0;
+    this.swingTargetObsId = null;
+    this.swingAnchorZ = null;
 
     this.hearts = MAX_HEARTS;
     this.invulnTimer = 0;
@@ -142,9 +173,17 @@ export class GameEngine {
     this.coinsCollected = 0;
     this.comboCount = 0;
     this.comboMultiplier = 1;
-    this.cardio = { jumps: 0, ducks: 0, dodges: 0, kcal: 0 };
-    this.nextSpawnDistance = 28;
+    this.cardio = {
+      jumps: 0,
+      ducks: 0,
+      dodges: 0,
+      punches: 0,
+      swings: 0,
+      kcal: 0,
+    };
+    this.nextSpawnDistance = 26;
     this.lastPatternIndex = -1;
+    this.patternSequenceCount = 0;
     this.lastSafeLane = 0;
 
     this.sfx.playStart();
@@ -164,6 +203,10 @@ export class GameEngine {
       this.lastFrameMs = performance.now();
       this.emitSnapshot();
     }
+  }
+
+  setArmActionsEnabled(enabled: boolean): void {
+    this.armActionsEnabled = enabled;
   }
 
   updateMotionIntent(intent: LiveMotionIntent): void {
@@ -195,6 +238,11 @@ export class GameEngine {
       } else {
         this.duckHeldByKeyboard = false;
       }
+    } else if (event.kind === 'punch') {
+      const hand = event.hand === 'left' ? 'left' : 'right';
+      this.triggerPunch(hand);
+    } else if (event.kind === 'swing') {
+      this.triggerWebSwing();
     } else if (event.kind === 'lane' && event.lane !== undefined) {
       if (event.lane !== this.targetLane) {
         this.targetLane = event.lane;
@@ -245,6 +293,7 @@ export class GameEngine {
   }
 
   private triggerDuck(): void {
+    if (this.isSwinging) return;
     // Fast-fall slam if mid-air!
     if (!this.isGrounded && this.playerVy > FAST_FALL_VELOCITY) {
       this.playerVy = FAST_FALL_VELOCITY;
@@ -258,6 +307,102 @@ export class GameEngine {
       this.sfx.playDuck();
       this.scene.spawnBurst(this.playerX, 0.45, 0, 0xfb923c, 8);
       this.callbacks.onActionCallout?.('DUCK!', 'duck');
+    }
+  }
+
+  private triggerPunch(hand: 'left' | 'right'): void {
+    this.punchHand = hand;
+    this.punchTimer = PUNCH_ANIM_SEC;
+    this.punchActiveTimer = PUNCH_SMASH_WINDOW_SEC;
+    this.cardio.punches++;
+    this.cardio.kcal += 0.18;
+
+    // Shatter any breakable crystal wall in the player's lane within generous punch reach!
+    let smashedAny = false;
+    for (const obs of this.obstacles) {
+      if (obs.cleared || obs.kind !== 'breakable') continue;
+      if (obs.z > -14.5 && obs.z < 2.2 && obs.lanes.includes(this.targetLane)) {
+        this.shatterObstacle(obs);
+        smashedAny = true;
+      }
+    }
+
+    if (!smashedAny) {
+      // Harmless responsive jab flourish when shadowboxing on open track!
+      this.sfx.playPunch();
+      const fistX = this.playerX + (hand === 'left' ? -0.45 : 0.45);
+      this.scene.spawnBurst(fistX, this.playerY + 1.25, -0.7, 0xfacc15, 6);
+      this.callbacks.onActionCallout?.(
+        hand === 'left' ? 'LEFT JAB!' : 'RIGHT CROSS!',
+        'punch'
+      );
+    }
+  }
+
+  private shatterObstacle(obs: ObstacleVisual): void {
+    obs.cleared = true;
+    this.scene.removeObject(obs.mesh);
+    const centerX =
+      ((Math.min(...obs.lanes) + Math.max(...obs.lanes)) / 2) * LANE_WIDTH;
+    this.scene.spawnBurst(centerX, 1.35, obs.z, 0xfde047, 26);
+    this.scene.spawnBurst(centerX, 1.25, obs.z, 0x38bdf8, 12);
+    this.scene.triggerCameraShake(0.22);
+    this.sfx.playSmash();
+    this.comboCount += 2;
+    this.comboMultiplier = Math.min(5, 1 + Math.floor(this.comboCount / 8));
+    this.score += 120 * this.comboMultiplier;
+    this.callbacks.onActionCallout?.('SMASH! +120', 'punch');
+    this.emitSnapshot();
+  }
+
+  private triggerWebSwing(forcedTarget?: ObstacleVisual): void {
+    if (this.isSwinging) return;
+
+    // Find the nearest upcoming Grapple Chasm within generous web-shoot reach!
+    const targetChasm =
+      forcedTarget ??
+      this.obstacles.find(
+        (obs) =>
+          !obs.cleared &&
+          obs.kind === 'chasm' &&
+          obs.z > -18.5 &&
+          obs.z < 3.2
+      );
+
+    this.isSwinging = true;
+    this.isGrounded = false;
+    this.isDucking = false;
+    this.duckMinTimer = 0;
+    this.jumpBufferTimer = 0;
+    this.swingElapsed = 0;
+    this.cardio.swings++;
+    this.cardio.kcal += 0.24;
+    this.sfx.playWebSwing();
+    this.scene.spawnBurst(this.playerX, this.playerY + 1.8, -0.4, 0xc084fc, 14);
+
+    if (targetChasm) {
+      targetChasm.cleared = true;
+      this.swingTargetObsId = targetChasm.id;
+      this.swingAnchorZ = targetChasm.z;
+      this.swingAnchorY = targetChasm.anchorY ?? 6.3;
+      // Scale swing duration cleanly so you land right on the far side of the chasm!
+      const distToFarEdge = Math.max(8, Math.abs(targetChasm.z) + targetChasm.depth * 0.55);
+      this.swingDuration = Math.min(
+        0.92,
+        Math.max(0.58, distToFarEdge / this.speed)
+      );
+      this.comboCount += 2;
+      this.comboMultiplier = Math.min(5, 1 + Math.floor(this.comboCount / 8));
+      this.score += 150 * this.comboMultiplier;
+      this.callbacks.onActionCallout?.('WEB SWING! +150', 'swing');
+      this.emitSnapshot();
+    } else {
+      // Fun overhead web-zip flourish if triggered on open track so user can test anytime!
+      this.swingTargetObsId = null;
+      this.swingAnchorZ = -10;
+      this.swingAnchorY = 6.3;
+      this.swingDuration = 0.52;
+      this.callbacks.onActionCallout?.('WEB ZIP!', 'swing');
     }
   }
 
@@ -284,6 +429,11 @@ export class GameEngine {
             vy: 0,
             isDucking: this.isDucking,
             isGrounded: this.isGrounded,
+            isSwinging: false,
+            swingAnchorZ: null,
+            swingAnchorY: 6.3,
+            punchTimer: 0,
+            punchHand: this.punchHand,
             speed: idleSpeed,
             runTime: this.runTime,
             invulnTimer: 0,
@@ -341,8 +491,47 @@ export class GameEngine {
     this.visualLeanOffset +=
       (targetLean - this.visualLeanOffset) * Math.min(1, dt * 16);
 
-    // 2. Vertical jump/gravity
-    if (!this.isGrounded) {
+    // 2. Punch animation + active smash window (honors crisp early punches as the wall arrives!)
+    if (this.punchTimer > 0) {
+      this.punchTimer = Math.max(0, this.punchTimer - dt);
+    }
+    if (this.punchActiveTimer > 0) {
+      this.punchActiveTimer = Math.max(0, this.punchActiveTimer - dt);
+      for (const obs of this.obstacles) {
+        if (obs.cleared || obs.kind !== 'breakable') continue;
+        if (obs.z > -13.5 && obs.z < 2.2 && obs.lanes.includes(this.targetLane)) {
+          this.shatterObstacle(obs);
+          this.punchActiveTimer = 0;
+          break;
+        }
+      }
+    }
+
+    if (this.isSwinging) {
+      this.swingElapsed += dt;
+      const tNorm = Math.min(1, this.swingElapsed / this.swingDuration);
+      // Smooth sine pendulum arc soaring across the chasm!
+      const prevY = this.playerY;
+      this.playerY = Math.sin(tNorm * Math.PI) * SWING_PEAK_HEIGHT;
+      this.playerVy = (this.playerY - prevY) / dt;
+
+      if (this.swingTargetObsId !== null) {
+        const target = this.obstacles.find((o) => o.id === this.swingTargetObsId);
+        this.swingAnchorZ = target ? target.z : (this.swingAnchorZ ?? 0) + dz;
+      } else if (this.swingAnchorZ !== null) {
+        this.swingAnchorZ += dz;
+      }
+
+      if (tNorm >= 1) {
+        this.isSwinging = false;
+        this.swingTargetObsId = null;
+        this.swingAnchorZ = null;
+        this.playerY = 0;
+        this.playerVy = 0;
+        this.isGrounded = true;
+        this.scene.spawnBurst(this.playerX, 0.15, 0, 0xc084fc, 10);
+      }
+    } else if (!this.isGrounded) {
       this.playerVy -= GRAVITY * dt;
       this.playerY += this.playerVy * dt;
       if (this.playerY <= 0) {
@@ -399,6 +588,7 @@ export class GameEngine {
           y: this.playerY,
           targetLane: this.targetLane,
           isDucking: this.isDucking,
+          isSwinging: this.isSwinging,
           laneWidth: LANE_WIDTH,
         },
         this.liveIntent,
@@ -411,6 +601,14 @@ export class GameEngine {
       } else if (contact.outcome === 'auto-slide') {
         obs.cleared = true;
         this.triggerDuck();
+      } else if (contact.outcome === 'auto-smash') {
+        this.punchHand = contact.hand;
+        this.punchTimer = PUNCH_ANIM_SEC;
+        this.cardio.punches++;
+        this.cardio.kcal += 0.18;
+        this.shatterObstacle(obs);
+      } else if (contact.outcome === 'auto-swing') {
+        this.triggerWebSwing(obs);
       } else if (contact.outcome === 'auto-dodge') {
         obs.cleared = true;
         this.targetLane = contact.targetLane;
@@ -464,6 +662,11 @@ export class GameEngine {
         vy: this.playerVy,
         isDucking: this.isDucking,
         isGrounded: this.isGrounded,
+        isSwinging: this.isSwinging,
+        swingAnchorZ: this.swingAnchorZ,
+        swingAnchorY: this.swingAnchorY,
+        punchTimer: this.punchTimer,
+        punchHand: this.punchHand,
         speed: this.speed,
         runTime: this.runTime,
         invulnTimer: this.invulnTimer,
@@ -525,10 +728,22 @@ export class GameEngine {
     const speedFactor = this.speed / BASE_SPEED;
     const beatGap = 21.5 * speedFactor;
 
-    let patternIdx = Math.floor(Math.random() * 6);
-    if (patternIdx === this.lastPatternIndex) {
-      patternIdx = (patternIdx + 1) % 6;
+    const totalPatterns = this.armActionsEnabled ? 8 : 6;
+    let patternIdx: number;
+
+    // On the Spidey prototype, introduce Crystal Wall (Punch) and Grapple Chasm (Web-Swing)
+    // right in the opening 3 beats so the player can test both new moves immediately!
+    if (this.armActionsEnabled && this.patternSequenceCount === 0) {
+      patternIdx = 6; // Breakable Crystal Wall (Punch!)
+    } else if (this.armActionsEnabled && this.patternSequenceCount === 1) {
+      patternIdx = 7; // Spider-Man Grapple Chasm (Web-Swing!)
+    } else {
+      patternIdx = Math.floor(Math.random() * totalPatterns);
+      if (patternIdx === this.lastPatternIndex) {
+        patternIdx = (patternIdx + 1) % totalPatterns;
+      }
     }
+    this.patternSequenceCount++;
     this.lastPatternIndex = patternIdx;
 
     if (patternIdx === 0) {
@@ -584,7 +799,7 @@ export class GameEngine {
       this.nextSpawnDistance =
         this.distanceM + beatGap * (firstRunway + secondRunway);
     } else if (patternIdx === 4) {
-      // JUMP -> DUCK CARDIO COMBO (generous rhythm gap for landing + ducking!)
+      // JUMP -> DUCK CARDIO COMBO
       this.addObstacle('low', [-1, 0, 1], spawnZ, 0.5);
       this.addCoin(this.lastSafeLane, 2.2, spawnZ);
 
@@ -592,7 +807,7 @@ export class GameEngine {
       this.addObstacle('high', [-1, 0, 1], gateZ, 0.65);
       this.addCoin(this.lastSafeLane, 0.6, gateZ);
       this.nextSpawnDistance = this.distanceM + beatGap * 2.28;
-    } else {
+    } else if (patternIdx === 5) {
       // MIXED CHOICE: Tall block in one lane + low hurdle or high gate across the other two
       const tallOptions = ([-1, 0, 1] as Lane[]).filter(
         (l) => l !== this.lastSafeLane
@@ -609,6 +824,20 @@ export class GameEngine {
       this.addCoin(rewardLane, kind === 'low' ? 2.25 : 0.6, spawnZ);
       this.lastSafeLane = rewardLane;
       this.nextSpawnDistance = this.distanceM + beatGap;
+    } else if (patternIdx === 6) {
+      // FULL-WIDTH BREAKABLE CRYSTAL WALL -> BOXING PUNCH TO SHATTER!
+      this.addObstacle('breakable', [-1, 0, 1], spawnZ, 0.6);
+      this.addCoin(this.lastSafeLane, 1.35, spawnZ + 4);
+      this.addCoin(this.lastSafeLane, 1.35, spawnZ - 4);
+      this.nextSpawnDistance = this.distanceM + beatGap * 1.12;
+    } else {
+      // BROKEN-BRIDGE GRAPPLE CHASM -> SPIDER-MAN WEB-SWING ACROSS!
+      this.addObstacle('chasm', [-1, 0, 1], spawnZ, 8.2, 6.3);
+      // High-altitude coin arc right along the pendulum swing path!
+      this.addCoin(this.lastSafeLane, 2.2, spawnZ + 3.2);
+      this.addCoin(this.lastSafeLane, 3.3, spawnZ);
+      this.addCoin(this.lastSafeLane, 2.2, spawnZ - 3.2);
+      this.nextSpawnDistance = this.distanceM + beatGap * 1.45;
     }
   }
 
@@ -616,7 +845,8 @@ export class GameEngine {
     kind: ObstacleKind,
     lanes: number[],
     z: number,
-    depth: number
+    depth: number,
+    anchorY?: number
   ): void {
     const { mesh, cueMeshes } = this.scene.createObstacleMesh(kind, lanes);
     mesh.position.z = z;
@@ -626,6 +856,7 @@ export class GameEngine {
       lanes,
       z,
       depth,
+      anchorY,
       cleared: false,
       cueMeshes,
       mesh,
@@ -671,6 +902,8 @@ export class GameEngine {
         jumps: this.cardio.jumps,
         ducks: this.cardio.ducks,
         dodges: this.cardio.dodges,
+        punches: this.cardio.punches,
+        swings: this.cardio.swings,
         kcal: Number(this.cardio.kcal.toFixed(1)),
       },
     });

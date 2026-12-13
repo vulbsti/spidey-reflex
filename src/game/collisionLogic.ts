@@ -15,6 +15,7 @@ export interface PlayerCollisionState {
   y: number;
   targetLane: Lane;
   isDucking: boolean;
+  isSwinging: boolean;
   laneWidth: number;
 }
 
@@ -23,6 +24,8 @@ export type ContactOutcome =
   | { outcome: 'auto-vault' }
   | { outcome: 'auto-slide' }
   | { outcome: 'auto-dodge'; targetLane: Lane }
+  | { outcome: 'auto-smash'; hand: 'left' | 'right' }
+  | { outcome: 'auto-swing' }
   | { outcome: 'hit' };
 
 // Generous inner hitboxes: lethal plane sits 0.35m behind visual front face
@@ -41,8 +44,8 @@ export const INTENT_MAX_AGE_MS = 180;
  *
  * Key design guarantee:
  * - Doing nothing -> instant honest 'hit' (0ms mushy delay, no fake slow-mo).
- * - Wrong move (e.g. ducking a hurdle, or dodging into another blocked monolith) -> 'hit'.
- * - Already actively initiating the RIGHT athletic move -> smooth 'auto-vault' / 'auto-slide' / 'auto-dodge'.
+ * - Wrong move (e.g. ducking a hurdle, jumping at a breakable crystal wall, or dodging into a wall) -> 'hit'.
+ * - Already actively initiating the RIGHT athletic move -> smooth 'auto-vault' / 'auto-slide' / 'auto-dodge' / 'auto-smash' / 'auto-swing'.
  */
 export function evaluateObstacleContact(
   obs: CollisionObstacle,
@@ -79,7 +82,11 @@ export function evaluateObstacleContact(
     physicallyHit = playerBottom < LOW_HURDLE_LETHAL_Y;
   } else if (obs.kind === 'high') {
     physicallyHit = playerTop > HIGH_GATE_LETHAL_Y;
+  } else if (obs.kind === 'chasm') {
+    // Only swinging high across the grapple chasm clears the wide void!
+    physicallyHit = !player.isSwinging;
   } else {
+    // 'tall' monolith or 'breakable' crystal wall (must smash before contact!)
     physicallyHit = true;
   }
 
@@ -101,14 +108,25 @@ export function evaluateObstacleContact(
       return { outcome: 'auto-slide' };
     }
 
-    if (obs.kind === 'tall' && intent.shiftingLaneDir !== 0) {
+    if (obs.kind === 'breakable' && intent.isPunchingForward) {
+      return { outcome: 'auto-smash', hand: intent.punchHand ?? 'right' };
+    }
+
+    if (obs.kind === 'chasm' && intent.handsOverhead) {
+      return { outcome: 'auto-swing' };
+    }
+
+    if (
+      (obs.kind === 'tall' || obs.kind === 'breakable') &&
+      intent.shiftingLaneDir !== 0
+    ) {
       const candidate = (player.targetLane + intent.shiftingLaneDir) as number;
       if (candidate >= -1 && candidate <= 1) {
         const candidateLane = candidate as Lane;
         const blockedAtSameZ = allObstacles.some(
           (other) =>
             !other.cleared &&
-            other.kind === 'tall' &&
+            (other.kind === 'tall' || other.kind === 'breakable') &&
             Math.abs(other.z - obs.z) < 2.2 &&
             other.lanes.includes(candidateLane)
         );

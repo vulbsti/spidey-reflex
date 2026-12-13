@@ -27,8 +27,15 @@ export interface DiagnosticFrameLog {
   dxNorm: number;
   lane: Lane;
   isDucking: boolean;
+  handsOverhead: boolean;
+  leftForwardM?: number;
+  rightForwardM?: number;
+  leftElbowDeg?: number;
+  rightElbowDeg?: number;
+  leftWristAboveNose?: number;
+  rightWristAboveNose?: number;
   processMs: number;
-  actions: Array<{ kind: string; lane?: Lane }>;
+  actions: Array<{ kind: string; lane?: Lane; hand?: string }>;
 }
 
 export interface DiagnosticRecordingResult {
@@ -330,13 +337,13 @@ export class WebcamController {
         } else {
           const sec = Math.ceil(remainMs / 1000);
           const prompt =
-            elapsed < 2000
+            elapsed < 1800
               ? '1) Stand centered & still...'
-              : elapsed < 4500
-                ? '2) Do 2 JUMPS!'
-                : elapsed < 7000
-                  ? '3) Do 2 DUCKS / SQUATS!'
-                  : '4) Step LEFT, then RIGHT!';
+              : elapsed < 4000
+                ? '2) Throw 2 JABS (Punch!)'
+                : elapsed < 6500
+                  ? '3) Reach HIGH & PULL (Web-Swing!)'
+                  : '4) Jump, Duck, Step Left & Right!';
           this.callbacks.onRecordingState?.({
             recording: true,
             remainingSec: sec,
@@ -503,6 +510,12 @@ export class WebcamController {
       } else if (latest.kind === 'duck-start') {
         this.lastTriggerLabel = 'DUCK';
         this.lastTriggerAtMs = nowMs;
+      } else if (latest.kind === 'punch') {
+        this.lastTriggerLabel = latest.hand === 'left' ? 'L-PUNCH' : 'R-PUNCH';
+        this.lastTriggerAtMs = nowMs;
+      } else if (latest.kind === 'swing') {
+        this.lastTriggerLabel = 'WEB SWING';
+        this.lastTriggerAtMs = nowMs;
       } else if (latest.kind === 'lane') {
         this.lastTriggerLabel =
           latest.lane === -1 ? 'LEFT' : latest.lane === 1 ? 'RIGHT' : 'CENTER';
@@ -514,6 +527,7 @@ export class WebcamController {
     // Record per-frame diagnostic log when recording
     if (this.isRecording) {
       const dbg = this.gesture.getDebugState();
+      const arm = sample.armData;
       this.recordFrames.push({
         tMs: Math.round(nowMs - this.recordStartMs),
         detected: sample.detected,
@@ -530,8 +544,23 @@ export class WebcamController {
         dxNorm: Number(dbg.dxNorm.toFixed(3)),
         lane: dbg.lane,
         isDucking: dbg.isDucking,
+        handsOverhead: dbg.handsOverhead,
+        leftForwardM: arm ? Number(arm.leftForwardM.toFixed(3)) : undefined,
+        rightForwardM: arm ? Number(arm.rightForwardM.toFixed(3)) : undefined,
+        leftElbowDeg: arm ? Math.round(arm.leftElbowDeg) : undefined,
+        rightElbowDeg: arm ? Math.round(arm.rightElbowDeg) : undefined,
+        leftWristAboveNose: arm
+          ? Number(arm.leftWristAboveNose.toFixed(3))
+          : undefined,
+        rightWristAboveNose: arm
+          ? Number(arm.rightWristAboveNose.toFixed(3))
+          : undefined,
         processMs: Number(sample.processMs.toFixed(2)),
-        actions: actions.map((a) => ({ kind: a.kind, lane: a.lane })),
+        actions: actions.map((a) => ({
+          kind: a.kind,
+          lane: a.lane,
+          hand: a.hand,
+        })),
       });
     }
 
@@ -665,8 +694,28 @@ export class WebcamController {
 
       ctx.fillStyle = '#f8fafc';
       for (const pt of lms) {
+        const isLeftWrist = pt.name === 'lWrist';
+        const isRightWrist = pt.name === 'rWrist';
+        let radius = 3.2;
+        if (isLeftWrist || isRightWrist) {
+          const charge = isLeftWrist
+            ? dbg.leftPunchCharge
+            : dbg.rightPunchCharge;
+          if (dbg.handsOverhead) {
+            ctx.fillStyle = '#c084fc'; // violet-cyan glow when hands high for web-swing!
+            radius = 6;
+          } else if (charge > 0.65) {
+            ctx.fillStyle = '#facc15'; // gold glow when fist thrusting forward!
+            radius = 6;
+          } else {
+            ctx.fillStyle = '#38bdf8';
+            radius = 4;
+          }
+        } else {
+          ctx.fillStyle = '#f8fafc';
+        }
         ctx.beginPath();
-        ctx.arc(pt.x * w, pt.y * h, 3.2, 0, Math.PI * 2);
+        ctx.arc(pt.x * w, pt.y * h, radius, 0, Math.PI * 2);
         ctx.fill();
       }
     }
@@ -700,6 +749,8 @@ export class WebcamController {
       confidence,
       lane: this.gesture.lane,
       isDucking: this.gesture.ducking,
+      handsOverhead: this.gesture.handsOverhead,
+      supportsArmActions: this.engine === 'pose-lite-gpu',
       lastTriggerLabel: this.lastTriggerLabel,
       lastTriggerAtMs: this.lastTriggerAtMs,
     });

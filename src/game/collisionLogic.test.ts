@@ -16,6 +16,7 @@ function makePlayer(
     y: 0,
     targetLane: 0,
     isDucking: false,
+    isSwinging: false,
     laneWidth: 2.65,
     ...overrides,
   };
@@ -34,6 +35,9 @@ function makeIntent(
     isRisingForJump: false,
     isDroppingForDuck: false,
     shiftingLaneDir: 0,
+    handsOverhead: false,
+    isPunchingForward: false,
+    punchHand: null,
     ...overrides,
   };
 }
@@ -225,5 +229,63 @@ describe('collisionLogic (Motion-Intent Auto-Complete & Fair Choreography)', () 
     expect(chooseFairOpenLane(-1, () => 0.5)).not.toBe(1);
     // Far lane allowed occasionally when rng < 0.2
     expect(chooseFairOpenLane(-1, () => 0.05)).toBe(1);
+  });
+
+  it('handles Breakable Crystal Walls (Punch auto-smash) and Grapple Chasms (Web-Swing)', () => {
+    const wall: CollisionObstacle = {
+      id: 10,
+      kind: 'breakable',
+      lanes: [-1, 0, 1],
+      z: 0.35,
+      depth: 0.6,
+    };
+    const chasm: CollisionObstacle = {
+      id: 11,
+      kind: 'chasm',
+      lanes: [-1, 0, 1],
+      z: 0.35,
+      depth: 8.2,
+    };
+
+    // Doing nothing -> honest hit on both
+    expect(
+      evaluateObstacleContact(wall, [wall], makePlayer(), makeIntent(), 1020)
+    ).toEqual({ outcome: 'hit' });
+    expect(
+      evaluateObstacleContact(chasm, [chasm], makePlayer(), makeIntent(), 1020)
+    ).toEqual({ outcome: 'hit' });
+
+    // Actively punching forward at breakable wall -> clean auto-smash!
+    expect(
+      evaluateObstacleContact(
+        wall,
+        [wall],
+        makePlayer(),
+        makeIntent({ isPunchingForward: true, punchHand: 'left' }),
+        1020
+      )
+    ).toEqual({ outcome: 'auto-smash', hand: 'left' });
+
+    // Already swinging across chasm -> clears cleanly!
+    expect(
+      evaluateObstacleContact(
+        chasm,
+        [chasm],
+        makePlayer({ isSwinging: true, y: 2.4 }),
+        makeIntent(),
+        1020
+      )
+    ).toEqual({ outcome: 'none' });
+
+    // Hands already raised overhead right at the chasm lip -> auto-swing!
+    expect(
+      evaluateObstacleContact(
+        chasm,
+        [chasm],
+        makePlayer(),
+        makeIntent({ handsOverhead: true }),
+        1020
+      )
+    ).toEqual({ outcome: 'auto-swing' });
   });
 });

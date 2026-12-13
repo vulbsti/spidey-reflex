@@ -24,6 +24,8 @@ const hudMult = byId<HTMLElement>('hud-mult');
 const hudJumps = byId<HTMLElement>('hud-jumps');
 const hudDucks = byId<HTMLElement>('hud-ducks');
 const hudDodges = byId<HTMLElement>('hud-dodges');
+const hudPunches = byId<HTMLElement>('hud-punches');
+const hudSwings = byId<HTMLElement>('hud-swings');
 const hudKcal = byId<HTMLElement>('hud-kcal');
 const btnMute = byId<HTMLButtonElement>('btn-mute');
 const btnPause = byId<HTMLButtonElement>('btn-pause');
@@ -71,10 +73,11 @@ const btnGoRecalib = byId<HTMLButtonElement>('btn-go-recalib');
 const sfx = new SoundEffects();
 let toastTimer: number | null = null;
 let startRunAfterCalibration = false;
+let kbPunchToggle: 'left' | 'right' = 'right';
 
 function showCallout(
   label: string,
-  accent: 'jump' | 'duck' | 'lane' | 'coin' | 'stumble'
+  accent: 'jump' | 'duck' | 'lane' | 'coin' | 'stumble' | 'punch' | 'swing'
 ): void {
   actionToast.textContent = label;
   actionToast.className = `action-toast show ${accent}`;
@@ -140,6 +143,8 @@ function renderSnapshot(snap: GameSnapshot): void {
   hudJumps.textContent = String(snap.cardio.jumps);
   hudDucks.textContent = String(snap.cardio.ducks);
   hudDodges.textContent = String(snap.cardio.dodges);
+  hudPunches.textContent = String(snap.cardio.punches);
+  hudSwings.textContent = String(snap.cardio.swings);
   hudKcal.textContent = snap.cardio.kcal.toFixed(1);
 
   if (snap.bestScore > 0) {
@@ -162,7 +167,11 @@ function renderSnapshot(snap: GameSnapshot): void {
     goBest.textContent = snap.bestScore.toLocaleString();
     goDist.textContent = `${snap.distanceM}m`;
     const totalMoves =
-      snap.cardio.jumps + snap.cardio.ducks + snap.cardio.dodges;
+      snap.cardio.jumps +
+      snap.cardio.ducks +
+      snap.cardio.dodges +
+      snap.cardio.punches +
+      snap.cardio.swings;
     goCardio.textContent = `${totalMoves} moves · ${snap.cardio.kcal.toFixed(1)} kcal`;
   }
 }
@@ -176,6 +185,9 @@ function renderTelemetry(t: TrackerTelemetry): void {
   lanePillLeft.classList.toggle('active', t.lane === -1);
   lanePillCenter.classList.toggle('active', t.lane === 0);
   lanePillRight.classList.toggle('active', t.lane === 1);
+
+  // Only spawn Punch/Swing obstacles when Pose GPU is active or playing keyboard-only
+  game.setArmActionsEnabled(!t.active || t.supportsArmActions);
 
   if (t.loading) {
     latencyPill.textContent = 'LOADING GPU...';
@@ -371,6 +383,23 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault();
     game.handleAction({
       kind: 'duck-start',
+      source: 'keyboard',
+      timestampMs: performance.now(),
+    });
+  } else if (key === 'f') {
+    e.preventDefault();
+    kbPunchToggle = kbPunchToggle === 'right' ? 'left' : 'right';
+    game.handleAction({
+      kind: 'punch',
+      hand: kbPunchToggle,
+      source: 'keyboard',
+      timestampMs: performance.now(),
+    });
+  } else if (key === 'e') {
+    e.preventDefault();
+    game.handleAction({
+      kind: 'swing',
+      hand: 'both',
       source: 'keyboard',
       timestampMs: performance.now(),
     });

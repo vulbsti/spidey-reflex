@@ -38,6 +38,8 @@
           <div class="cardio-stat"><span class="dot jump"></span><span id="hud-jumps">0</span> Jumps</div>
           <div class="cardio-stat"><span class="dot duck"></span><span id="hud-ducks">0</span> Ducks</div>
           <div class="cardio-stat"><span class="dot dodge"></span><span id="hud-dodges">0</span> Dodges</div>
+          <div class="cardio-stat"><span class="dot punch"></span><span id="hud-punches">0</span> Punches</div>
+          <div class="cardio-stat"><span class="dot swing"></span><span id="hud-swings">0</span> Swings</div>
           <div class="cardio-stat kcal"><span id="hud-kcal">0.0</span> kcal</div>
         </div>
 
@@ -101,27 +103,37 @@
       <main class="modal-backdrop" id="modal-backdrop">
         <!-- Start Screen -->
         <section class="modal-card" id="screen-start">
-          <div class="brand-tag">REAL-TIME CARDIO RUNNER</div>
+          <div class="brand-tag">SPIDEY PROTOTYPE · FULL-BODY CARDIO</div>
           <h1 class="brand-title">REFLEX</h1>
           <p class="subtitle">
-            Step left &amp; right, jump hurdles, and duck under laser gates — tracked live via your webcam in milliseconds.
+            Dodge monoliths, jump hurdles, duck laser gates — plus <strong>Punch</strong> crystal walls &amp; <strong>Web-Swing</strong> across chasms!
           </p>
 
-          <div class="moves-grid">
+          <div class="moves-grid moves-grid-5">
             <div class="move-chip">
               <div class="move-icon">⬅️ ➡️</div>
-              <div class="move-name">Step / Jump Side</div>
+              <div class="move-name">Step / Hop</div>
               <div class="move-hint">Switch lanes (A / D)</div>
             </div>
             <div class="move-chip">
               <div class="move-icon">⬆️</div>
               <div class="move-name">Jump Up</div>
-              <div class="move-hint">Clear low barriers (W / Space)</div>
+              <div class="move-hint">Low barriers (W / Space)</div>
             </div>
             <div class="move-chip">
               <div class="move-icon">⬇️</div>
               <div class="move-name">Duck / Squat</div>
-              <div class="move-hint">Slide under gates (S / Down)</div>
+              <div class="move-hint">Laser gates (S / Down)</div>
+            </div>
+            <div class="move-chip highlight-punch">
+              <div class="move-icon">🥊</div>
+              <div class="move-name">Box / Jab</div>
+              <div class="move-hint">Smash crystal walls (F)</div>
+            </div>
+            <div class="move-chip highlight-swing">
+              <div class="move-icon">🕸️</div>
+              <div class="move-name">Web-Swing</div>
+              <div class="move-hint">Hands high &amp; pull (E)</div>
             </div>
           </div>
 

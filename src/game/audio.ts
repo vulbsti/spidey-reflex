@@ -95,6 +95,82 @@ export class SoundEffects {
     osc.stop(now + 0.15);
   }
 
+  playPunch(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(280, now);
+    osc.frequency.exponentialRampToValueAtTime(95, now + 0.08);
+    gain.gain.setValueAtTime(0.14, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.1);
+  }
+
+  playSmash(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Bass impact punch
+    const bass = ctx.createOscillator();
+    const bassGain = ctx.createGain();
+    bass.type = 'sawtooth';
+    bass.frequency.setValueAtTime(190, now);
+    bass.frequency.exponentialRampToValueAtTime(48, now + 0.18);
+    bassGain.gain.setValueAtTime(0.22, now);
+    bassGain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+    bass.connect(bassGain).connect(ctx.destination);
+    bass.start(now);
+    bass.stop(now + 0.21);
+
+    // Sparkling crystal shatter overtones
+    [1180, 1620, 2140].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      const t = now + i * 0.025;
+      osc.frequency.setValueAtTime(freq, t);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.35, t + 0.08);
+      gain.gain.setValueAtTime(0.08, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.12);
+    });
+  }
+
+  playWebSwing(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Iconic "thwip!" + soaring upward whoosh
+    const thwip = ctx.createOscillator();
+    const thwipGain = ctx.createGain();
+    thwip.type = 'sawtooth';
+    thwip.frequency.setValueAtTime(920, now);
+    thwip.frequency.exponentialRampToValueAtTime(320, now + 0.07);
+    thwipGain.gain.setValueAtTime(0.14, now);
+    thwipGain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+    thwip.connect(thwipGain).connect(ctx.destination);
+    thwip.start(now);
+    thwip.stop(now + 0.09);
+
+    const swoop = ctx.createOscillator();
+    const swoopGain = ctx.createGain();
+    swoop.type = 'sine';
+    swoop.frequency.setValueAtTime(260, now + 0.05);
+    swoop.frequency.exponentialRampToValueAtTime(680, now + 0.28);
+    swoopGain.gain.setValueAtTime(0.13, now + 0.05);
+    swoopGain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+    swoop.connect(swoopGain).connect(ctx.destination);
+    swoop.start(now + 0.05);
+    swoop.stop(now + 0.36);
+  }
+
   playStumble(): void {
     const ctx = this.ensureContext();
     if (!ctx) return;

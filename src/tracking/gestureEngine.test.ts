@@ -487,6 +487,213 @@ describe('GestureEngine (biomechanics-tuned cardio tracking)', () => {
     expect(intent.isRisingForJump).toBe(false);
     expect(intent.isDroppingForDuck).toBe(false);
     expect(intent.shiftingLaneDir).toBe(0);
+    expect(intent.handsOverhead).toBe(false);
+    expect(intent.isPunchingForward).toBe(false);
+  });
+
+  it('detects rapid 1-2 Left-Right Boxing Punches via 3D forward thrust with zero locomotion cross-talk', () => {
+    const engine = new GestureEngine();
+    let t = calibrateNeutral(engine, 0, {
+      topY: 0.26,
+      centerY: 0.46,
+      bodySpan: 0.44,
+    });
+
+    const neutralArm = {
+      leftWristAboveNose: -0.5,
+      rightWristAboveNose: -0.5,
+      leftWristAboveShoulder: -0.25,
+      rightWristAboveShoulder: -0.25,
+      leftForwardM: 0.08,
+      rightForwardM: 0.08,
+      leftElbowDeg: 88,
+      rightElbowDeg: 88,
+      leftVisible: true,
+      rightVisible: true,
+    };
+
+    const events: string[] = [];
+    const pushFrame = (armOverrides: Partial<typeof neutralArm>) => {
+      t += 33;
+      const res = engine.process(
+        makeSample(t, {
+          topY: 0.26,
+          centerY: 0.46,
+          bodySpan: 0.44,
+          armData: { ...neutralArm, ...armOverrides },
+        })
+      );
+      events.push(
+        ...res.actions.map((a) => (a.hand ? `${a.kind}:${a.hand}` : a.kind))
+      );
+    };
+
+    // Guard stance
+    pushFrame({});
+    pushFrame({});
+    // Left jab forward toward camera!
+    pushFrame({ leftForwardM: 0.22, leftElbowDeg: 122 });
+    pushFrame({ leftForwardM: 0.38, leftElbowDeg: 158 });
+    // Pull left back + right cross forward!
+    pushFrame({ leftForwardM: 0.14, leftElbowDeg: 95, rightForwardM: 0.24, rightElbowDeg: 128 });
+    pushFrame({ rightForwardM: 0.42, rightElbowDeg: 164 });
+
+    expect(events).toEqual(['punch:left', 'punch:right']);
+  });
+
+  it('detects Spider-Man Web-Swing (hands high + pull) without triggering shoulder-shrug jump or false punch', () => {
+    const engine = new GestureEngine();
+    let t = calibrateNeutral(engine, 0, {
+      topY: 0.26,
+      centerY: 0.46,
+      bodySpan: 0.44,
+    });
+
+    const events: string[] = [];
+    // Simulate raising both hands high overhead (causing realistic ~0.045 shoulder shrug!)
+    // AND extending elbows forward/upward, then pulling down like Spider-Man!
+    const frames = [
+      { topY: 0.26, above: -0.5, fwd: 0.08, deg: 90 },
+      { topY: 0.24, above: 0.02, fwd: 0.18, deg: 130 },
+      { topY: 0.215, above: 0.26, fwd: 0.34, deg: 162 }, // overhead + shoulder shrug!
+      { topY: 0.22, above: 0.3, fwd: 0.32, deg: 165 },
+      { topY: 0.25, above: 0.05, fwd: 0.18, deg: 118 }, // pull-down!
+      { topY: 0.26, above: -0.35, fwd: 0.1, deg: 90 },
+    ];
+
+    for (const f of frames) {
+      t += 33;
+      const res = engine.process(
+        makeSample(t, {
+          topY: f.topY,
+          centerY: f.topY + 0.2,
+          bodySpan: 0.44,
+          armData: {
+            leftWristAboveNose: f.above,
+            rightWristAboveNose: f.above,
+            leftWristAboveShoulder: f.above + 0.25,
+            rightWristAboveShoulder: f.above + 0.25,
+            leftForwardM: f.fwd,
+            rightForwardM: f.fwd,
+            leftElbowDeg: f.deg,
+            rightElbowDeg: f.deg,
+            leftVisible: true,
+            rightVisible: true,
+          },
+        })
+      );
+      events.push(...res.actions.map((a) => a.kind));
+    }
+
+    expect(events).toEqual(['swing']);
+  });
+
+  it('never fires a false Web-Swing or Punch when jumping high with arms at sides', () => {
+    const engine = new GestureEngine();
+    let t = calibrateNeutral(engine, 0, {
+      topY: 0.26,
+      centerY: 0.46,
+      bodySpan: 0.44,
+    });
+
+    const events: string[] = [];
+    for (const y of [0.26, 0.31, 0.21, 0.09, 0.05, 0.14, 0.26]) {
+      t += 35;
+      const res = engine.process(
+        makeSample(t, {
+          topY: y,
+          centerY: y + 0.2,
+          bodySpan: 0.44,
+          armData: {
+            // Wrists move up WITH body, so relative to nose they stay negative!
+            leftWristAboveNose: -0.42,
+            rightWristAboveNose: -0.42,
+            leftWristAboveShoulder: -0.18,
+            rightWristAboveShoulder: -0.18,
+            leftForwardM: 0.12,
+            rightForwardM: 0.12,
+            leftElbowDeg: 95,
+            rightElbowDeg: 95,
+            leftVisible: true,
+            rightVisible: true,
+          },
+        })
+      );
+      events.push(...res.actions.map((a) => a.kind));
+    }
+
+    expect(events).toEqual(['jump']);
+  });
+
+  it('detects foreshortened chin-height webcam jabs and curved boxing hooks from guard stance', () => {
+    const engine = new GestureEngine();
+    let t = calibrateNeutral(engine, 0, {
+      topY: 0.26,
+      centerY: 0.46,
+      bodySpan: 0.44,
+    });
+
+    const guardArm = {
+      leftWristAboveNose: -0.15,
+      rightWristAboveNose: -0.15,
+      leftWristAboveShoulder: 0.08,
+      rightWristAboveShoulder: 0.08,
+      leftForwardM: 0.24, // holding fists up in real boxing guard!
+      rightForwardM: 0.24,
+      leftRelX: 0.04,
+      leftRelY: -0.04,
+      rightRelX: -0.04,
+      rightRelY: -0.04,
+      leftReachM: 0.25,
+      rightReachM: 0.25,
+      leftElbowDeg: 85,
+      rightElbowDeg: 85,
+      leftVisible: true,
+      rightVisible: true,
+    };
+
+    const events: string[] = [];
+    const step = (ov: Partial<typeof guardArm>) => {
+      t += 33;
+      const res = engine.process(
+        makeSample(t, {
+          topY: 0.26,
+          centerY: 0.46,
+          bodySpan: 0.44,
+          armData: { ...guardArm, ...ov },
+        })
+      );
+      events.push(
+        ...res.actions.map((a) => (a.hand ? `${a.kind}:${a.hand}` : a.kind))
+      );
+    };
+
+    // Holding stationary boxing guard for 6 frames -> MUST fire 0 false punches!
+    for (let i = 0; i < 6; i++) step({});
+    expect(events).toHaveLength(0);
+
+    // 1) Chin/eye-height foreshortened jab (elbowDeg only 108°, aboveNose +0.18!)
+    step({
+      leftWristAboveNose: 0.18,
+      leftWristAboveShoulder: 0.35,
+      leftForwardM: 0.34,
+      leftReachM: 0.38,
+      leftElbowDeg: 108,
+    });
+    // Return to guard (0.24m — never drops below 0.21m!)
+    step({ leftForwardM: 0.24, leftElbowDeg: 86 });
+    step({ leftForwardM: 0.24, leftElbowDeg: 86 });
+
+    // 2) Curved boxing hook across chest with right arm (strong lateral relX snap!)
+    step({
+      rightForwardM: 0.25,
+      rightRelX: -0.12,
+      rightRelY: -0.06,
+      rightReachM: 0.45,
+      rightElbowDeg: 98,
+    });
+
+    expect(events).toEqual(['punch:left', 'punch:right']);
   });
 
   it('replays real recorded webcam session cleanly when present locally', () => {

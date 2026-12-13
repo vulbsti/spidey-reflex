@@ -138,6 +138,12 @@ body,
 .dot.dodge {
   background: var(--accent);
 }
+.dot.punch {
+  background: var(--gold);
+}
+.dot.swing {
+  background: #c084fc;
+}
 
 .hud-actions {
   display: flex;
@@ -211,6 +217,16 @@ body,
 .action-toast.stumble {
   color: #fb7185;
   border-color: rgba(251, 113, 133, 0.7);
+}
+
+.action-toast.punch {
+  color: var(--gold);
+  border-color: rgba(250, 204, 21, 0.78);
+}
+
+.action-toast.swing {
+  color: #d8b4fe;
+  border-color: rgba(192, 132, 252, 0.8);
 }
 
 /* ---------------- WEBCAM TRACKER PANEL ---------------- */
@@ -461,7 +477,7 @@ body,
 }
 
 .modal-card {
-  width: min(560px, 100%);
+  width: min(650px, 100%);
   background: rgba(10, 17, 34, 0.88);
   border: 1px solid rgba(56, 189, 248, 0.28);
   border-radius: 22px;
@@ -517,6 +533,20 @@ body,
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 10px;
+}
+
+.moves-grid-5 {
+  grid-template-columns: repeat(5, 1fr);
+}
+
+.move-chip.highlight-punch {
+  border-color: rgba(250, 204, 21, 0.45);
+  background: rgba(250, 204, 21, 0.08);
+}
+
+.move-chip.highlight-swing {
+  border-color: rgba(192, 132, 252, 0.5);
+  background: rgba(168, 85, 247, 0.1);
 }
 
 .move-chip {

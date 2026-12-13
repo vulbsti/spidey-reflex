@@ -1,5 +1,5 @@
 import { FilesetResolver, PoseLandmarker } from '@mediapipe/tasks-vision';
-import type { BodySample, LandmarkPoint } from '../types';
+import type { ArmKinematics, BodySample, LandmarkPoint } from '../types';
 
 const WASM_BASE_URL =
   'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/wasm';
@@ -10,9 +10,35 @@ function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
 }
 
+interface Vec3Like {
+  x: number;
+  y: number;
+  z: number;
+}
+
 /**
- * PoseLiteTracker — GPU-accelerated MediaPipe BlazePose Lite (~4-10ms on WebGL GPU).
- * Immune to busy rooms, changing lighting, shadows, and clothing colors.
+ * Computes interior elbow angle in degrees (180 = fully extended straight arm, ~70 = bent guard).
+ */
+function elbowAngleDeg(a: Vec3Like, b: Vec3Like, c: Vec3Like): number {
+  const bax = a.x - b.x;
+  const bay = a.y - b.y;
+  const baz = a.z - b.z;
+  const bcx = c.x - b.x;
+  const bcy = c.y - b.y;
+  const bcz = c.z - b.z;
+
+  const magBA = Math.hypot(bax, bay, baz);
+  const magBC = Math.hypot(bcx, bcy, bcz);
+  if (magBA < 1e-5 || magBC < 1e-5) return 90;
+
+  const dot = (bax * bcx + bay * bcy + baz * bcz) / (magBA * magBC);
+  return (Math.acos(clamp(dot, -1, 1)) * 180) / Math.PI;
+}
+
+/**
+ * PoseLiteTracker — GPU-accelerated MediaPipe BlazePose Lite (~5-6ms on WebGL GPU).
+ * Extracts BOTH torso core landmarks (Jump/Duck/Lanes) AND orthogonal 3D arm
+ * kinematics from worldLandmarks (Boxing Punches + Spider-Man Web-Swings) at 0 extra ms!
  */
 export class PoseLiteTracker {
   private landmarker: PoseLandmarker | null = null;
@@ -44,7 +70,6 @@ export class PoseLiteTracker {
           minTrackingConfidence: 0.45,
         });
       } catch {
-        // Fallback to CPU delegate if WebGL GPU delegate isn't available
         this.landmarker = await PoseLandmarker.createFromOptions(vision, {
           baseOptions: {
             modelAssetPath: POSE_LITE_MODEL_URL,
@@ -79,7 +104,6 @@ export class PoseLiteTracker {
       return this.emptySample(timestampMs, performance.now() - t0);
     }
 
-    // Avoid duplicate inference on the exact same decoded video frame
     if (video.currentTime === this.lastVideoTime && this.lastSample) {
       return {
         ...this.lastSample,
@@ -88,13 +112,13 @@ export class PoseLiteTracker {
       };
     }
 
-    // MediaPipe requires strictly monotonically increasing timestamps
     const safeTs = Math.max(this.lastTimestampMs + 1, Math.round(timestampMs));
     this.lastVideoTime = video.currentTime;
     this.lastTimestampMs = safeTs;
 
     const result = this.landmarker.detectForVideo(video, safeTs);
     const pose = result.landmarks?.[0];
+    const worldPose = result.worldLandmarks?.[0];
     const processMs = performance.now() - t0;
 
     if (!pose || pose.length < 25) {
@@ -117,7 +141,7 @@ export class PoseLiteTracker {
       return this.emptySample(timestampMs, processMs);
     }
 
-    // Mirror X (1 - x) so 0 = player's left, 1 = player's right (matches mirrored preview)
+    // Mirror X (1 - x) so 0 = player's left, 1 = player's right
     const shoulderX = 1 - (lShoulder.x + rShoulder.x) * 0.5;
     const shoulderY = (lShoulder.y + rShoulder.y) * 0.5;
     const noseX = 1 - nose.x;
@@ -131,19 +155,15 @@ export class PoseLiteTracker {
     const hipX = 1 - (lHip.x + rHip.x) * 0.5;
     const hipY = (lHip.y + rHip.y) * 0.5;
 
-    // Horizontal torso anchor: shoulders + hips (immune to arm waving!)
     const centerX = hipsVisible
       ? clamp(shoulderX * 0.6 + hipX * 0.4, 0.02, 0.98)
       : clamp(shoulderX * 0.8 + noseX * 0.2, 0.02, 0.98);
 
-    // Vertical anchor: primarily shoulders (stable against head nods!) blended with nose
     const topY = clamp(shoulderY * 0.65 + noseY * 0.35, 0.02, 0.96);
     const centerY = hipsVisible
       ? clamp(shoulderY * 0.65 + hipY * 0.35, 0.08, 0.96)
       : clamp(shoulderY, 0.08, 0.96);
 
-    // Body scale anchored to torso height (prevents wide close-up shoulders from inflating
-    // jump/duck thresholds too far downward!)
     const shoulderWidth = Math.hypot(
       lShoulder.x - rShoulder.x,
       lShoulder.y - rShoulder.y
@@ -168,6 +188,80 @@ export class PoseLiteTracker {
       1.0
     );
 
+    // -----------------------------------------------------------------------
+    // ORTHOGONAL 3D ARM KINEMATICS (Boxing Punch + Spider-Man Web-Swing)
+    // Note: In MediaPipe, landmark 11/13/15 are the anatomical LEFT arm of the person
+    // and 12/14/16 are the anatomical RIGHT arm of the person.
+    // -----------------------------------------------------------------------
+    const leftVisible =
+      (lWrist.visibility ?? 0.5) > 0.32 && (lElbow.visibility ?? 0.5) > 0.32;
+    const rightVisible =
+      (rWrist.visibility ?? 0.5) > 0.32 && (rElbow.visibility ?? 0.5) > 0.32;
+
+    let leftForwardM = 0;
+    let rightForwardM = 0;
+    let leftRelX = 0;
+    let leftRelY = 0;
+    let rightRelX = 0;
+    let rightRelY = 0;
+    let leftReachM = 0;
+    let rightReachM = 0;
+    let leftElbowDeg = 90;
+    let rightElbowDeg = 90;
+
+    if (worldPose && worldPose.length >= 17) {
+      const wlS = worldPose[11];
+      const wrS = worldPose[12];
+      const wlE = worldPose[13];
+      const wrE = worldPose[14];
+      const wlW = worldPose[15];
+      const wrW = worldPose[16];
+
+      // In MediaPipe worldLandmarks, -z points toward the camera.
+      // So (shoulder.z - wrist.z) > 0 means the fist is thrust forward toward the webcam!
+      leftForwardM = wlS.z - wlW.z;
+      rightForwardM = wrS.z - wrW.z;
+      leftRelX = wlW.x - wlS.x;
+      leftRelY = wlW.y - wlS.y;
+      rightRelX = wrW.x - wrS.x;
+      rightRelY = wrW.y - wrS.y;
+      leftReachM = Math.hypot(leftRelX, leftRelY, leftForwardM);
+      rightReachM = Math.hypot(rightRelX, rightRelY, rightForwardM);
+      leftElbowDeg = elbowAngleDeg(wlS, wlE, wlW);
+      rightElbowDeg = elbowAngleDeg(wrS, wrE, wrW);
+    } else {
+      // Fallback using image-space coordinates if worldLandmarks is unavailable
+      leftForwardM = (lShoulder.z - lWrist.z) * 0.65;
+      rightForwardM = (rShoulder.z - rWrist.z) * 0.65;
+      leftRelX = (lWrist.x - lShoulder.x) * 1.1;
+      leftRelY = (lWrist.y - lShoulder.y) * 1.1;
+      rightRelX = (rWrist.x - rShoulder.x) * 1.1;
+      rightRelY = (rWrist.y - rShoulder.y) * 1.1;
+      leftReachM = Math.hypot(leftRelX, leftRelY, leftForwardM);
+      rightReachM = Math.hypot(rightRelX, rightRelY, rightForwardM);
+      leftElbowDeg = elbowAngleDeg(lShoulder, lElbow, lWrist);
+      rightElbowDeg = elbowAngleDeg(rShoulder, rElbow, rWrist);
+    }
+
+    const armData: ArmKinematics = {
+      leftWristAboveNose: (noseY - lWrist.y) / bodySpan,
+      rightWristAboveNose: (noseY - rWrist.y) / bodySpan,
+      leftWristAboveShoulder: (lShoulder.y - lWrist.y) / bodySpan,
+      rightWristAboveShoulder: (rShoulder.y - rWrist.y) / bodySpan,
+      leftForwardM,
+      rightForwardM,
+      leftRelX,
+      leftRelY,
+      rightRelX,
+      rightRelY,
+      leftReachM,
+      rightReachM,
+      leftElbowDeg,
+      rightElbowDeg,
+      leftVisible,
+      rightVisible,
+    };
+
     const landmarks: LandmarkPoint[] = [
       { x: 1 - nose.x, y: nose.y, name: 'nose' },
       { x: 1 - lShoulder.x, y: lShoulder.y, name: 'lShoulder' },
@@ -190,6 +284,7 @@ export class PoseLiteTracker {
       bodySpan,
       verticalFlux: 0,
       horizontalFlux: 0,
+      armData,
       landmarks,
       processMs,
     };

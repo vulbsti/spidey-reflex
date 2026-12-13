@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 export const LANE_WIDTH = 2.65;
 
-export type ObstacleKind = 'low' | 'high' | 'tall';
+export type ObstacleKind = 'low' | 'high' | 'tall' | 'breakable' | 'chasm';
 
 export interface ObstacleVisual {
   id: number;
@@ -11,6 +11,7 @@ export interface ObstacleVisual {
   z: number;
   depth: number;
   cleared?: boolean;
+  anchorY?: number; // overhead grapple ring height for 'chasm'
   cueMeshes?: THREE.Mesh[];
   mesh: THREE.Group;
 }
@@ -41,6 +42,11 @@ export interface PlayerVisualState {
   vy: number;
   isDucking: boolean;
   isGrounded: boolean;
+  isSwinging: boolean;
+  swingAnchorZ: number | null; // Z position of overhead grapple ring while web-swinging
+  swingAnchorY: number;
+  punchTimer: number; // >0 animates punch thrust
+  punchHand: 'left' | 'right';
   speed: number;
   runTime: number;
   invulnTimer: number; // >0 blinks character during post-stumble invulnerability
@@ -71,6 +77,7 @@ export class RunnerScene {
   private readonly leftLeg: THREE.Mesh;
   private readonly rightLeg: THREE.Mesh;
   private readonly shadowBlob: THREE.Mesh;
+  private readonly webTetherMesh: THREE.Mesh;
 
   // Shared geometries & materials for zero-hitch spawning
   private readonly coinGeom = new THREE.OctahedronGeometry(0.42, 0);
@@ -113,11 +120,40 @@ export class RunnerScene {
   });
 
   private readonly chevronGeom = new THREE.ConeGeometry(0.28, 0.44, 3);
+  private readonly punchReticleGeom = new THREE.OctahedronGeometry(0.42, 0);
+  private readonly grappleRingGeom = new THREE.TorusGeometry(0.85, 0.12, 10, 28);
   private readonly jumpCueMat = new THREE.MeshBasicMaterial({
     color: 0x34d399,
   });
   private readonly duckCueMat = new THREE.MeshBasicMaterial({
     color: 0x38bdf8,
+  });
+  private readonly crystalWallMat = new THREE.MeshStandardMaterial({
+    color: 0xfde047,
+    emissive: 0xf59e0b,
+    emissiveIntensity: 0.72,
+    transparent: true,
+    opacity: 0.78,
+    roughness: 0.15,
+    metalness: 0.35,
+  });
+  private readonly crystalCrackMat = new THREE.MeshBasicMaterial({
+    color: 0xfffbeb,
+  });
+  private readonly chasmVoidMat = new THREE.MeshStandardMaterial({
+    color: 0x020617,
+    emissive: 0x4c1d95,
+    emissiveIntensity: 0.6,
+    roughness: 0.8,
+  });
+  private readonly grappleRingMat = new THREE.MeshStandardMaterial({
+    color: 0xc084fc,
+    emissive: 0xa855f7,
+    emissiveIntensity: 1.15,
+    roughness: 0.2,
+  });
+  private readonly webLineMat = new THREE.MeshBasicMaterial({
+    color: 0xe0f2fe,
   });
 
   private readonly particleGeom = new THREE.BoxGeometry(0.16, 0.16, 0.16);
@@ -182,6 +218,12 @@ export class RunnerScene {
     this.shadowBlob = playerParts.shadow;
     this.scene.add(this.playerGroup);
     this.scene.add(this.shadowBlob);
+
+    // Glowing Spider-Man neon web tether line (positioned dynamically during web-swing)
+    const tetherGeo = new THREE.CylinderGeometry(0.055, 0.04, 1, 8);
+    this.webTetherMesh = new THREE.Mesh(tetherGeo, this.webLineMat);
+    this.webTetherMesh.visible = false;
+    this.scene.add(this.webTetherMesh);
 
     window.addEventListener('resize', this.handleResize);
   }
@@ -486,6 +528,78 @@ export class RunnerScene {
         group.add(cue);
         cueMeshes.push(cue);
       }
+    } else if (kind === 'breakable') {
+      // Glowing cracked golden crystal energy wall — BOXING PUNCH TO SHATTER!
+      const wall = new THREE.Mesh(
+        new THREE.BoxGeometry(spanWidth - 0.1, 2.55, 0.55),
+        this.crystalWallMat
+      );
+      wall.position.set(centerX, 1.28, 0);
+      group.add(wall);
+
+      // Diagonal glowing fracture lines across the crystal face
+      for (const angle of [-0.55, 0.55]) {
+        const crack = new THREE.Mesh(
+          new THREE.BoxGeometry(spanWidth * 0.72, 0.08, 0.08),
+          this.crystalCrackMat
+        );
+        crack.position.set(centerX, 1.35, 0.3);
+        crack.rotation.z = angle;
+        group.add(crack);
+      }
+
+      // Pulsing diamond target reticle on each covered lane ("PUNCH ◆")
+      for (const l of lanes) {
+        const reticle = new THREE.Mesh(
+          this.punchReticleGeom,
+          this.crystalCrackMat
+        );
+        reticle.position.set(l * LANE_WIDTH, 1.45, 0.42);
+        group.add(reticle);
+        cueMeshes.push(reticle);
+      }
+    } else if (kind === 'chasm') {
+      // Broken-bridge abyss chasm across track + towering Spider-Man Grapple Ring!
+      const chasmLen = 8.4;
+      const voidDeck = new THREE.Mesh(
+        new THREE.BoxGeometry(spanWidth + 0.6, 0.46, chasmLen),
+        this.chasmVoidMat
+      );
+      voidDeck.position.set(centerX, -0.15, 0);
+      group.add(voidDeck);
+
+      // Bright violet warning lips at both edges of the chasm
+      for (const edgeZ of [-chasmLen * 0.5, chasmLen * 0.5]) {
+        const lip = new THREE.Mesh(
+          new THREE.BoxGeometry(spanWidth + 0.5, 0.24, 0.36),
+          this.grappleRingMat
+        );
+        lip.position.set(centerX, 0.06, edgeZ);
+        group.add(lip);
+      }
+
+      // Towering side grapple pylons + overhead crossbeam
+      const archY = 6.4;
+      for (const side of [-1, 1]) {
+        const post = new THREE.Mesh(
+          new THREE.BoxGeometry(0.32, archY, 0.32),
+          this.darkMetalMat
+        );
+        post.position.set(centerX + side * (spanWidth * 0.5 + 0.35), archY * 0.5, 0);
+        group.add(post);
+      }
+      const crossBeam = new THREE.Mesh(
+        new THREE.BoxGeometry(spanWidth + 1.0, 0.26, 0.28),
+        this.darkMetalMat
+      );
+      crossBeam.position.set(centerX, archY, 0);
+      group.add(crossBeam);
+
+      // Glowing pulsing Spider-Man grapple target ring centered overhead!
+      const ring = new THREE.Mesh(this.grappleRingGeom, this.grappleRingMat);
+      ring.position.set(centerX, archY - 0.1, 0.15);
+      group.add(ring);
+      cueMeshes.push(ring);
     } else {
       // Towering red monolith / train block — DODGE LEFT OR RIGHT
       const body = new THREE.Mesh(
@@ -646,10 +760,19 @@ export class RunnerScene {
     this.bodyRig.rotation.x +=
       (targetPitch - this.bodyRig.rotation.x) * Math.min(1, dt * 18);
 
-    // Running limb cycle
+    // Running / Jumping / Ducking / Spider-Man Web-Swinging / Boxing Punch limbs!
     const strideFreq = 10 + player.speed * 0.28;
     const phase = player.runTime * strideFreq;
-    if (player.isGrounded && !player.isDucking) {
+
+    if (player.isSwinging) {
+      // Iconic Spider-Man web-swing pose: both arms reaching high gripping the neon web-line!
+      this.leftArm.rotation.x = -2.65;
+      this.rightArm.rotation.x = -2.65;
+      this.leftLeg.rotation.x = -0.85;
+      this.rightLeg.rotation.x = 0.35;
+      this.bodyRig.rotation.x = 0.26;
+      this.bodyRig.position.y = 0;
+    } else if (player.isGrounded && !player.isDucking) {
       const swing = Math.sin(phase) * 0.85;
       this.leftLeg.rotation.x = swing;
       this.rightLeg.rotation.x = -swing;
@@ -672,13 +795,49 @@ export class RunnerScene {
       this.bodyRig.position.y = 0;
     }
 
+    // Overlay crisp Boxing Punch arm thrust animation (independent of legs!)
+    this.leftArm.position.z = 0;
+    this.rightArm.position.z = 0;
+    if (player.punchTimer > 0 && !player.isSwinging) {
+      const punchReach = Math.sin(Math.min(1, player.punchTimer / 0.22) * Math.PI);
+      if (player.punchHand === 'left') {
+        this.leftArm.rotation.x = -Math.PI * 0.5;
+        this.leftArm.position.z = -0.55 * punchReach;
+        this.torsoMesh.rotation.y = -0.32 * punchReach;
+      } else {
+        this.rightArm.rotation.x = -Math.PI * 0.5;
+        this.rightArm.position.z = -0.55 * punchReach;
+        this.torsoMesh.rotation.y = 0.32 * punchReach;
+      }
+    } else {
+      this.torsoMesh.rotation.y = this.headMesh.rotation.y * 0.5;
+    }
+
+    // Update glowing 3D Spider-Man Web Tether connecting runner's hands to overhead grapple ring
+    if (player.isSwinging && player.swingAnchorZ !== null) {
+      const start = new THREE.Vector3(renderX, player.y + 1.95, -0.15);
+      const end = new THREE.Vector3(0, player.swingAnchorY, player.swingAnchorZ);
+      const delta = end.clone().sub(start);
+      const len = delta.length();
+      this.webTetherMesh.visible = len > 0.2;
+      if (len > 0.2) {
+        this.webTetherMesh.position.copy(start).addScaledVector(delta, 0.5);
+        this.webTetherMesh.scale.set(1, len, 1);
+        this.webTetherMesh.quaternion.setFromUnitVectors(
+          new THREE.Vector3(0, 1, 0),
+          delta.normalize()
+        );
+      }
+    } else {
+      this.webTetherMesh.visible = false;
+    }
+
     // Subtle head focus forward
     this.headMesh.rotation.y = THREE.MathUtils.clamp(
       player.vx * 0.03,
       -0.25,
       0.25
     );
-    this.torsoMesh.rotation.y = this.headMesh.rotation.y * 0.5;
 
     // Ground shadow tracks renderX and scales down with jump height
     this.shadowBlob.position.x = renderX;
