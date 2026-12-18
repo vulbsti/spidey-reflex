@@ -202,6 +202,9 @@ dialog,
   border: 1px solid #55649e;
   border-top: 4px solid var(--ice);
 }
+#manual {
+  padding-block: clamp(18px, 3vh, 36px);
+}
 dialog::backdrop,
 #panel {
   background: #0708219c;
@@ -485,6 +488,18 @@ input {
   }
 }
 
+#cue.in-lane {
+  background: var(--ice);
+  color: var(--ink);
+  border-color: var(--ink);
+  text-shadow: none;
+}
+#cue.rail:not(.now):not(.in-lane) {
+  border-color: #ffae24;
+}
+#cue.rail:not(.now) small {
+  color: #ffcc56;
+}
 #cue.punch:not(.now) {
   border-color: var(--ice);
   box-shadow: -5px 5px #ea235a;

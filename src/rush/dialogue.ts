@@ -1,6 +1,7 @@
-import type { Beat, Challenge, Line, Run } from './run';
+import type { Beat, Line, Run } from './run';
 
 const mistakes = {
+  rail: [['mSave'], ['gSave']],
   punch: [['mGlider2', 'mSave'], ['gSave']],
   glider: [
     ['mGlider', 'mGlider2', 'mSave'],
@@ -22,7 +23,8 @@ const mistakes = {
 const taunts = { glider: ['gob2', 'gob3', 'gob1'], arm: ['ock1', 'ock2', 'ock3'] } as const;
 const chapters = [null, 'crane', 'canyon', 'train', 'broadway', 'tower'] as const;
 
-function source(kind: Challenge) {
+function source({ kind, low }: Beat) {
+  if (low) return 'rail';
   if (kind === 'jump' || kind === 'swing' || kind === 'punch') return kind;
   return kind === 'slide' || kind === 'vault' ? 'arm' : 'glider';
 }
@@ -54,7 +56,7 @@ export class Dialogue {
     this.pending = undefined;
     if (r.t - this.lastHit < 4 && !r.over) return;
     this.lastHit = r.t;
-    const cause = source(b.kind);
+    const cause = source(b);
     const id = this.pick(cause + r.hero, mistakes[cause][r.hero]);
     if (r.over) {
       // The finish screen owns playback after the chase mix stops.
@@ -92,7 +94,7 @@ export class Dialogue {
       return;
     const eta = r.next.at - r.t;
     if (eta > 2.4 || eta < 1.85) return;
-    const enemy = source(r.next.kind);
+    const enemy = source(r.next);
     if (enemy !== 'arm' && enemy !== 'glider') return;
     const line = this.pick(enemy, taunts[enemy]);
     const reply =

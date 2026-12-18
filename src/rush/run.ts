@@ -1,4 +1,14 @@
-import { isJump, phrase, preview, targets, yellow, type Beat, type Mode, type Pace } from './route';
+import {
+  canJump,
+  finishMargin,
+  phrase,
+  preview,
+  targets,
+  yellow,
+  type Beat,
+  type Mode,
+  type Pace,
+} from './route';
 import { matchesAction, matchesMotion, Timing } from './timing';
 import { Dialogue } from './dialogue';
 import type { Lane, LiveMotionIntent, PlayerActionEvent } from '../types';
@@ -75,10 +85,11 @@ export class Run {
     this.extend();
   }
   private extend() {
+    // Keep the final three-beat move. Even a late vault lands before the finish.
     while (this.nextPhrase * 30 < this.t + 35 && this.nextPhrase * 30 < this.duration) {
       this.beats.push(
         ...phrase(this.nextPhrase++, this.mode, this.seed, this.pace).filter(
-          (b) => b.at < this.duration - 2,
+          (b) => b.at <= this.duration - finishMargin,
         ),
       );
     }
@@ -154,7 +165,7 @@ export class Run {
       this.launch(b, e.hand === 'left' ? -1 : e.hand === 'right' ? 1 : b.side);
     }
     if (e.kind === 'jump') {
-      this.launch(b && isJump(b.kind) && lead <= yellow.jump + 0.1 ? b : undefined, 1);
+      this.launch(b && canJump(b) && lead <= yellow[b.kind] + 0.1 ? b : undefined, 1);
     }
     if (e.kind === 'punch' && b?.kind === 'punch' && lead <= yellow.punch + 0.1) {
       this.smash(b, e.hand === 'left' ? -1 : 1);
@@ -172,7 +183,7 @@ export class Run {
   private launch(b: Beat | undefined, side: number, rescue = false) {
     const swing = b?.kind === 'swing';
     const end =
-      b?.kind === 'vault'
+      b?.kind === 'vault' || b?.low
         ? Math.max(this.t + 0.67, b.at + 0.3)
         : b
           ? b.at + b.width / speed + 0.15
@@ -185,6 +196,17 @@ export class Run {
       this.onSound(swing ? 'swing' : 'jump');
     }
   }
+  // Jumping a rail can leave us centered instead of in the planned side lane.
+  // Commit the following opening now, before it is drawn. No moving targets.
+  private alignNextGate() {
+    for (let k = this.index; k < this.beats.length; k++) {
+      const gate = this.beats[k];
+      if (targets[gate.kind] === undefined) continue;
+      if (this.lane !== 0) gate.kind = 'center';
+      else if (gate.kind === 'center') gate.kind = gate.side < 0 ? 'left' : 'right';
+      return;
+    }
+  }
   private contact(b: Beat, now: number) {
     const i = this.intent;
     const fresh =
@@ -194,12 +216,19 @@ export class Run {
       assisted = false,
       auto = false;
     if (target !== undefined) {
-      if (this.lane !== target && fresh) {
-        this.lane = target;
-        this.stats.steps++;
+      // A low rail can be vaulted without changing lanes. Never turn a
+      // rising signal into a free sidestep, or credit both on the same gate.
+      if (this.lane !== target && this.flight?.beat !== b && fresh) {
+        if (b.low && i?.isRisingForJump) {
+          this.launch(b, b.side);
+        } else {
+          this.lane = target;
+          this.stats.steps++;
+        }
         assisted = true;
       }
-      ok = this.lane === target;
+      ok = this.lane === target || (!!b.low && this.flight?.beat === b);
+      if (ok || this.lane !== 0) this.alignNextGate();
     } else if (b.kind === 'slide') {
       if (!this.duck && fresh && !this.flight) {
         this.duckUntil = this.t + 0.55;

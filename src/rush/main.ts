@@ -2,7 +2,7 @@ import './style.css';
 import { WebcamController } from '../tracking/webcamController';
 import type { Lane, PlayerActionEvent } from '../types';
 import { Run, speed, stageNames, type Physics, type Mode, type Line } from './run';
-import { preview, yellow, type Pace } from './route';
+import { cardioPhase, preview, targets, yellow, type Pace } from './route';
 import { Scene } from './scene';
 import { Score } from './sound';
 import lines from './lines.json';
@@ -34,7 +34,11 @@ let time = 0,
   calibResume = false,
   ready = false;
 const bestKey = () =>
-  'reflex-blackout-v2-' + mode + (mode === 'Workout' ? '-' + run.pace + '-' + run.duration : '');
+  'reflex-blackout-v2-' +
+  mode +
+  (mode === 'Workout'
+    ? '-' + (run.pace === 'Cardio' ? 'Cardio2' : run.pace) + '-' + run.duration
+    : '');
 const queue: [number, Line][] = [
   [0.06, 'screen'],
   [2.28, 'wave'],
@@ -375,9 +379,9 @@ function hud() {
   );
   if (run.mode === 'Workout') {
     const remaining = Math.ceil(run.duration - run.t);
-    const lighter = run.pace === 'Cardio' && Math.floor(run.t / 30) % 3 === 2;
+    const phase = run.pace === 'Cardio' ? cardioPhase(Math.floor(run.t / 30)).name : run.pace;
     text('health', Math.floor(remaining / 60) + ':' + String(remaining % 60).padStart(2, '0'));
-    text('objective', lighter ? 'Recovery' : run.pace);
+    text('objective', phase);
   } else text('health', '♥'.repeat(run.hearts) + '♡'.repeat(3 - run.hearts));
   el('progress').firstElementChild!.setAttribute(
     'style',
@@ -391,22 +395,35 @@ function hud() {
     const cue = el('cue');
     const auto = run.assisted && (b?.kind === 'swing' || b?.kind === 'punch');
     const punch = b?.kind === 'punch';
-    const hint = !punch || auto ? '' : webcam.isActive ? 'Either hand' : 'F';
+    const inLane = !!b && targets[b.kind] === run.lane;
+    const hint = b?.low
+      ? 'or ↑ Jump'
+      : b && targets[b.kind] !== undefined
+        ? 'Dodge only'
+        : punch && !auto
+          ? webcam.isActive
+            ? 'Either hand'
+            : 'F'
+          : '';
     const now = !!visible && dt <= yellow[b.kind];
     if (visible && !burst) run.timing.cue(b, run.t, now);
     const label = burst
       ? 'Smash!'
-      : auto
-        ? 'Auto ' + b.kind
-        : b.pair
-          ? 'Punch ' + b.pair + '/2'
-          : labels[b.kind];
+      : inLane
+        ? 'Hold ' + b.kind
+        : auto
+          ? 'Auto ' + b.kind
+          : b.combo
+            ? 'Punch ' + b.combo.hit + '/' + b.combo.size
+            : labels[b.kind];
     if (cue.firstElementChild!.textContent !== label) cue.firstElementChild!.textContent = label;
     const sub = cue.querySelector('small')!;
-    const help = burst ? '' : hint;
+    const help = burst || inLane ? '' : hint;
     if (sub.textContent !== help) sub.textContent = help;
     cue.querySelector('i')!.style.width = (burst ? 0 : (1 - dt / preview) * 100) + '%';
     cue.classList.toggle('now', now && !burst);
+    cue.classList.toggle('in-lane', inLane && !burst);
+    cue.classList.toggle('rail', !!b?.low);
     cue.classList.toggle('punch', punch && !auto);
     cue.classList.toggle('smash', !!burst);
   }

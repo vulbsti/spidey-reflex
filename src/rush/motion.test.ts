@@ -2,12 +2,11 @@ import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import type { BodySample, Lane } from '../types';
 import { GestureEngine } from '../tracking/gestureEngine';
-import { isJump, phrase, targets, yellow, type Beat } from './route';
+import { isJump, targets, yellow, type Beat } from './route';
 import { Run, type Physics } from './run';
 
 const wasm = new WebAssembly.Module(readFileSync('public/flight.wasm'));
 const physics = new WebAssembly.Instance(wasm).exports as unknown as Physics;
-const story = Array.from({ length: 12 }, (_, n) => phrase(n, 'Story', 0)).flat();
 
 // Simulated observations, not action events. The game must actually recognize
 // the wind-up, takeoff and landing, the punch and retraction, etc.
@@ -49,44 +48,94 @@ function frame(timestampMs: number, lane: Lane, beat?: Beat, age = 0): BodySampl
   };
 }
 
+// Finish each movement even when the game judges it before the player has
+// landed or returned to guard. A new move starts only after its own cue.
+function play(run: Run, fps: number, delay: number, reaction: number, jumpRails: boolean) {
+  const g = new GestureEngine();
+  g.beginCalibration(0, 300);
+  for (let t = 0; t < 700; t += 20) g.process(frame(t, 0));
+  let lane: Lane = 0,
+    samples = 0,
+    punches = 0,
+    start = 0;
+  let move: Beat | undefined;
+  for (let tick = 0; tick <= run.duration * 90; tick++) {
+    const t = tick / 90;
+    if (t >= samples / fps + delay) {
+      const at = samples++ / fps,
+        stamp = (at + 1) * 1000;
+      const b = run.next;
+      if (b && b.at !== move?.at && at >= b.at - yellow[b.kind] + reaction) {
+        if (move) lane = targets[move.kind] ?? lane;
+        start = b.at - yellow[b.kind] + reaction;
+        move = b.low && jumpRails ? { ...b, kind: 'vault' } : b;
+      }
+      const { actions } = g.process(frame(stamp, lane, move, at - start));
+      run.observe(g.getLiveMotionIntent(stamp));
+      for (const action of actions) {
+        if (action.kind === 'punch') punches++;
+        run.action(action);
+      }
+    }
+    run.tick(1 / 90, (t + 1) * 1000);
+  }
+  expect(run.victory).toBe(true);
+  expect(run.hits).toBe(0);
+  expect(punches).toBe(run.stats.punches);
+}
+
 it.each([15, 24, 30, 60])(
   'plays Story through the gesture engine at %i sampled frames/s',
   (fps) => {
     for (const delay of [0.05, 0.1])
       for (const reaction of [0.22, 0.32, 0.42]) {
-        const g = new GestureEngine();
-        g.beginCalibration(0, 300);
-        for (let t = 0; t < 700; t += 20) g.process(frame(t, 0));
         const r = new Run(physics, 'Story');
-        let lane: Lane = 0,
-          i = 0,
-          samples = 0,
-          punches = 0;
-        // The sampler runs independently from the game's 90 Hz physics steps.
-        for (let tick = 0; tick <= 360 * 90; tick++) {
-          const t = tick / 90;
-          if (t >= samples / fps + delay) {
-            const at = samples++ / fps,
-              stamp = (at + 1) * 1000;
-            const b = story[i];
-            const age = b ? at - (b.at - yellow[b.kind] + reaction) : 0;
-            const { actions } = g.process(frame(stamp, lane, b, age));
-            r.observe(g.getLiveMotionIntent(stamp));
-            for (const action of actions) {
-              if (action.kind === 'punch') punches++;
-              r.action(action);
-            }
-            if (age > 0.86) {
-              lane = targets[b.kind] ?? lane;
-              i++;
-            }
-          }
-          r.tick(1 / 90, (t + 1) * 1000);
-        }
-        expect(r.victory).toBe(true);
-        expect(r.cleared).toBe(story.length);
-        expect(punches).toBe(32);
+        play(r, fps, delay, reaction, false);
+        expect(r.cleared).toBe(128);
         expect(r.stats).toEqual({ jumps: 45, punches: 32, steps: 24, slides: 13, swings: 14 });
       }
   },
 );
+
+it.each([15, 24, 30, 60])('plays both Cardio rail choices at %i sampled frames/s', (fps) => {
+  for (const jumpRails of [true, false])
+    for (const reaction of [0.22, 0.32, 0.42]) {
+      const r = new Run(physics, 'Workout', 600);
+      r.seed = 17;
+      play(r, fps, 0.1, reaction, jumpRails);
+      expect(r.cleared).toBe(277);
+      expect(r.stats).toEqual({
+        jumps: jumpRails ? 117 : 108,
+        punches: 43,
+        steps: jumpRails ? 31 : 40,
+        slides: 73,
+        swings: 13,
+      });
+    }
+});
+
+it('counts a held jab and its return to guard only once during a triple', () => {
+  const run = new Run(physics, 'Workout', 600);
+  const engine = new GestureEngine();
+  engine.beginCalibration(0, 300);
+  for (let t = 0; t < 700; t += 20) engine.process(frame(t, 0));
+
+  // Keep the real Cardio spacing. Hold the first punch through the second
+  // yellow window, then retract just as that second drone reaches the player.
+  run.beats = run.beats.filter((b) => b.combo?.size === 3);
+  const [first, second, third] = run.beats;
+  run.t = first.at - 1.5;
+  while (run.t < third.at + 0.05) {
+    const ms = run.t * 1000;
+    const age =
+      run.t < second.at - 0.12
+        ? Math.min(0.2, run.t - first.at + 0.45)
+        : 0.21 + (run.t - second.at + 0.12);
+    const { actions } = engine.process(frame(ms, 0, first, age));
+    run.observe(engine.getLiveMotionIntent(ms));
+    for (const action of actions) run.action(action);
+    run.tick(1 / 30, ms);
+  }
+  expect(run.stats.punches).toBe(1);
+  expect(run.timing.entries.map((row) => row.result)).toEqual(['clear', 'miss', 'miss']);
+});

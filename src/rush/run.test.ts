@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
 import type { Lane, LiveMotionIntent } from '../types';
-import { isJump, yellow, type Beat } from './route';
+import { canJump, isJump, yellow, type Beat } from './route';
 import { Run, targets, phrase, type Physics } from './run';
 
 const mod = new WebAssembly.Module(readFileSync('public/flight.wasm'));
@@ -23,7 +23,7 @@ function trace(run: Run, until: number) {
     else if (b.kind === 'slide') run.action({ ...jump, kind: 'duck-start' });
     else if (b.kind === 'swing') run.action({ ...jump, kind: 'swing', hand: 'left' });
     else if (b.kind === 'punch')
-      run.action({ ...jump, kind: 'punch', hand: b.pair === 2 ? 'right' : 'left' });
+      run.action({ ...jump, kind: 'punch', hand: b.combo?.hit === 2 ? 'right' : 'left' });
     else run.action(jump);
     advance(run, b.at + 0.02);
     if (b.kind === 'slide') run.action({ ...jump, kind: 'duck-end' });
@@ -168,8 +168,8 @@ describe('Cardio route', () => {
       'left center jump punch vault slide swing jump punch vault right center jump vault punch slide swing jump punch vault',
     );
     expect(story.filter((b) => isJump(b.kind))).toHaveLength(45);
-    expect(story.filter((b) => b.pair === 1)).toHaveLength(6);
-    expect(story.find((b) => b.pair)?.at).toBeGreaterThan(180);
+    expect(story.filter((b) => b.combo?.hit === 1)).toHaveLength(6);
+    expect(story.find((b) => b.combo)?.at).toBeGreaterThan(180);
   });
   it('leaves recovery time even across shuffled phrase boundaries', () => {
     for (const mode of ['Story', 'Endless', 'Workout'] as const) {
@@ -186,8 +186,8 @@ describe('Cardio route', () => {
           }
           if (!prev) continue;
           const gap = b.at - prev.at;
-          if (b.pair === 2) {
-            expect(prev.pair).toBe(1);
+          if (b.combo && b.combo.hit > 1) {
+            expect(prev.combo?.hit).toBe(b.combo.hit - 1);
             expect(gap).toBe(1.25);
           } else if (prev.kind === 'swing') expect(gap).toBeGreaterThanOrEqual(5);
           else if (prev.kind === 'slide' && isJump(b.kind)) expect(gap).toBeGreaterThanOrEqual(2);
@@ -195,6 +195,69 @@ describe('Cardio route', () => {
         }
       }
     }
+  });
+  it('keeps Cardio busy on foot and gives each landing or stand-up room', () => {
+    // Exercise every cycle boundary, including the last contact on each timer.
+    for (let seed = 0; seed < 16; seed++) {
+      const beats = Array.from({ length: 60 }, (_, n) => phrase(n, 'Workout', seed)).flat();
+      const first = beats.filter((b) => b.at < 60);
+      expect(first.filter((b) => isJump(b.kind))).toHaveLength(11);
+      expect(first.filter((b) => b.kind === 'slide')).toHaveLength(8);
+      for (const duration of [600, 1200, 1800]) {
+        const route = beats.filter((b) => b.at < duration);
+        expect(duration - route[route.length - 1].at).toBeLessThanOrEqual(2.5);
+      }
+      const normal = new Set<number>();
+      const afterDuck = new Set<number>();
+      for (let k = 1; k < beats.length; k++) {
+        const b = beats[k],
+          previous = beats[k - 1];
+        const gap = b.at - previous.at;
+        if (previous.kind === 'swing' || (b.combo && b.combo.hit > 1)) continue;
+        normal.add(gap);
+        if (previous.kind === 'slide' && canJump(b)) afterDuck.add(gap);
+      }
+      expect(normal).toEqual(new Set([1.875, 2.5]));
+      expect(afterDuck).toEqual(new Set([2.5]));
+    }
+  });
+  it('groups every Cardio punch into a double or triple with a reset on both sides', () => {
+    for (let seed = 0; seed < 8; seed++) {
+      const beats = Array.from({ length: 60 }, (_, n) => phrase(n, 'Workout', seed)).flat();
+      const sizes = new Set<number>();
+      for (let i = 0; i < beats.length; i++) {
+        if (beats[i].kind !== 'punch') continue;
+        const first = i;
+        while (beats[i + 1]?.kind === 'punch') i++;
+        const size = i - first + 1;
+        sizes.add(size);
+        expect(beats[first].at - beats[first - 1].at).toBeGreaterThanOrEqual(1.875);
+        expect(beats[i + 1].at - beats[i].at).toBeGreaterThanOrEqual(1.875);
+        for (let j = first; j <= i; j++) {
+          expect(beats[j].combo).toEqual({ hit: j - first + 1, size });
+          expect(beats[j].at - beats[first].at).toBe((j - first) * 1.25);
+        }
+      }
+      expect(sizes).toEqual(new Set([2, 3]));
+    }
+  });
+  it('does not bank a second jab, and can recover on the third after missing the middle', () => {
+    const r = new Run(physics, 'Workout', 600);
+    const set = r.beats.filter((b) => b.combo?.size === 3);
+    expect(set).toHaveLength(3);
+    trace(r, set[0].at - 1);
+    const punch = { ...jump, kind: 'punch', hand: 'left' } as const;
+    const count = r.stats.punches;
+    advance(r, set[0].at - 0.45);
+    r.action(punch);
+    advance(r, set[0].at - 0.1);
+    r.action({ ...punch, hand: 'right' });
+    advance(r, set[2].at - 0.35);
+    r.action(punch);
+    advance(r, set[2].at + 0.02);
+    expect(r.stats.punches - count).toBe(2);
+    expect(r.timing.entries.slice(-3).map((e) => e.combo)).toEqual(set.map((b) => b.combo));
+    expect(r.timing.entries.slice(-3).map((e) => e.result)).toEqual(['clear', 'miss', 'clear']);
   });
   it('finishes a 30-minute workout at both intensities with fewer jumps on Steady', () => {
     const run = new Run(physics, 'Workout', 1800);
@@ -216,13 +279,14 @@ describe('Contact windows', () => {
   }
   it('honors the same yellow interval and early margin for a gap and a low arm', () => {
     expect(yellow.jump).toBe(yellow.vault);
+    expect(yellow.jump).toBe(yellow.slide);
     for (const kind of ['jump', 'vault'] as const) {
-      for (const lead of [0.95, 0.9, 0.81, 0.75, 0.65, 0.15, 0.01]) {
+      for (const lead of [1.01, 0.99, 0.9, 0.75, 0.65, 0.15, 0.01]) {
         const r = encounter(kind);
         advance(r, 2 - lead);
         r.action(jump);
         advance(r, 2.02);
-        expect(r.hits).toBe(lead > 0.91 ? 1 : 0);
+        expect(r.hits).toBe(lead > 1 ? 1 : 0);
         advance(r, 2.8);
         expect(r.flight).toBeUndefined();
       }
@@ -241,6 +305,94 @@ describe('Contact windows', () => {
     advance(r, 2.6);
     expect(r.hits).toBe(0);
     expect(r.stats.jumps).toBe(2);
+  });
+  it('clears an amber rail by stepping or jumping, never a rider by jumping', () => {
+    for (const kind of ['left', 'right', 'center'] as const) {
+      for (const low of [false, true]) {
+        for (const leap of [false, true]) {
+          const r = encounter(kind);
+          const b = r.next;
+          b.low = low;
+          if (kind === 'center') r.lane = -1;
+          const before = r.lane;
+          // Rails must accept a jump for the entire yellow lane cue.
+          advance(r, 2 - yellow[kind]);
+          r.action(leap ? jump : { ...jump, kind: 'lane', lane: targets[kind] });
+          advance(r, 2.01);
+          const pass = low || !leap;
+          expect(r.cleared).toBe(Number(pass));
+          expect(r.hits).toBe(Number(!pass));
+          expect(r.lane).toBe(leap ? before : targets[kind]);
+          expect(r.stats.steps).toBe(leap ? 0 : 1);
+          expect(r.timing.entries[0]).toMatchObject({
+            gate: low ? 'rail' : 'rider',
+            result: pass ? 'clear' : 'miss',
+          });
+          if (pass) expect(r.timing.entries[0].inputKind).toBe(leap ? 'jump' : 'lane');
+          else expect(r.timing.entries[0].acceptedMs).toBeUndefined();
+        }
+      }
+    }
+  });
+  it('assists a fresh takeoff only over a rail, without moving the runner sideways', () => {
+    for (const low of [true, false]) {
+      for (const fresh of [true, false]) {
+        const r = encounter('left');
+        r.next.low = low;
+        advance(r, 1.98);
+        r.observe({
+          active: true,
+          isRisingForJump: true,
+          timestampMs: fresh ? 1980 : 1600,
+        } as LiveMotionIntent);
+        advance(r, 2.01);
+        expect(r.timing.entries[0].result).toBe(low && fresh ? 'motion-assist' : 'miss');
+        expect(r.lane).toBe(0);
+        expect(r.stats.steps).toBe(0);
+        expect(r.stats.jumps).toBe(low && fresh ? 1 : 0);
+      }
+    }
+  });
+  it('preserves one-step openings and their times as the player mixes jumps and dodges', () => {
+    const r = new Run(physics, 'Workout', 600);
+    r.seed = 17;
+    let rails = 0;
+    while (!r.over && r.next) {
+      const b = r.next;
+      const target = targets[b.kind];
+      if (target === undefined) {
+        trace(r, b.at);
+        continue;
+      }
+      expect(Math.abs(target - r.lane)).toBe(1);
+      const label = b.kind;
+      advance(r, b.at - 0.4);
+      if (b.low && rails++ % 2 === 0) r.action(jump);
+      else r.action({ ...jump, kind: 'lane', lane: target });
+      expect(b.kind).toBe(label);
+      advance(r, b.at + 0.01);
+    }
+    expect(rails).toBeGreaterThan(5);
+    expect(r.hits).toBe(0);
+    expect(r.timing.entries.map((b) => b.targetSec)).toEqual(
+      Array.from({ length: 20 }, (_, n) => phrase(n, 'Workout', 17))
+        .flat()
+        .map((b) => b.at),
+    );
+  });
+  it('does not bank a duck or a takeoff for a separate obstacle', () => {
+    for (const kind of ['left', 'slide'] as const) {
+      const r = encounter(kind);
+      r.next.low = kind === 'left';
+      advance(r, 2 - yellow[kind] - 0.15);
+      if (kind === 'left') r.action(jump);
+      else {
+        r.action({ ...jump, kind: 'duck-start' });
+        r.action({ ...jump, kind: 'duck-end' });
+      }
+      advance(r, 2.01);
+      expect(r.hits).toBe(1);
+    }
   });
   it('locks one immediate hit to its own drone, even if the hero changes', () => {
     for (const hand of ['left', 'right'] as const) {

@@ -17,9 +17,9 @@ Run `npm ci` and `npm run dev`, then open the printed localhost URL. The webcam 
 
 | Motion | Keyboard | In the chase |
 |---|---|---|
-| Step to a side, return to the middle | A / D or arrows, one position per press | Dodge the rider through the open lane marked with a cyan arrow |
-| Punch with either hand | F | Break the solo drone with a bright ring. For a pair, punch once for each cue |
-| Jump | Space / W / ↑ | Flip across a short drop or vault a low tentacle |
+| Step to a side, return to the middle | A / D or arrows, one position per press | Step toward the cyan arrow and hold that lane until you pass. Amber rails also allow a jump. Red beams with a rider require a dodge |
+| Punch with either hand | F | Punch once per glowing ring. In Cardio, the number shows the current hit and the size of the set, such as **Punch 2/3**. Pull back between punches |
+| Jump | Space / W / ↑ | Clear a gap, a low tentacle or an amber rail |
 | Duck | S / ↓ | Slide under a high tentacle |
 | Reach up with either hand | E | Catch a line for a long swing. Relax the arm after launch |
 
@@ -27,19 +27,29 @@ Use Q to switch heroes, P / Esc to pause, C to recalibrate and M for mute. Eight
 
 ### Pace
 
-**Story** has 128 encounters in six minutes. The opening minute keeps the original 20 contact times and uses eight jumps, four punches, four lane changes, two ducks and two swings. Across the mission there are 45 jumps, 32 punches, 24 lane changes, 13 ducks and 14 swings. Glass Canyon gives you longer stretches in the air. The first pair of drones arrives on the Express at 3:14.375 and 3:15.625. A second jab needs a fresh motion, with either hand.
+**Story** has 128 encounters in six minutes. The opening minute keeps the original 20 contact times and uses eight jumps, four punches, four lane obstacles, two ducks and two swings. Across the mission there are 45 required jumps, 32 punches, 24 lane obstacles, 13 ducks and 14 swings. Glass Canyon gives you longer stretches in the air. The first pair of drones arrives on the Express at 3:14.375 and 3:15.625. A second jab needs a fresh motion, with either hand.
 
-**Endless** shuffles the route after the opening minute. **Workout** runs for 10, 20 or 30 minutes with unlimited lives. Cardio gives you a 30-second recovery section after each minute of effort. Steady uses lighter sections throughout with fewer jumps and only single drones. The original runner and its camera diagnostics remain at `/classic.html`.
+**Endless** shuffles the route after the opening minute. **Workout** runs for 10, 20 or 30 minutes with unlimited lives. **Steady** uses lighter sections throughout with fewer jumps and single drones. The original runner and its camera diagnostics remain at `/classic.html`.
+
+**Workout → Cardio** cycles through 30 seconds of Cardio, 30 seconds of Push and 30 seconds of active Recovery. Each half-minute has one set of two or three punches. The first minute has 11 required jumps, eight ducks, four lane obstacles, one swing and five punches. Later sequences vary. In a typical ten-minute session, expect about 109 required jumps, 72 ducks, 40 lane obstacles, 44 punches and 13 swings. Your best score for the new Cardio route is tracked separately. Earlier scores stay on the device.
+
+Most contacts are 1.875 or 2.5 seconds apart. A duck before a jump always leaves 2.5 seconds to stand up. Punches within a set are 1.25 seconds apart, with at least 1.875 seconds to reset after the last hit. A swing leaves five seconds until the next contact. Choosing to jump a rail keeps you in your lane. The next opening adjusts to stay one step away before it comes into view.
 
 ### Check the timing
 
-Try Story with the intro off. The first jump is at 9 seconds, the first punch at 11.5, the low arm at 14, the duck at 16.5 and the swing at 19. Compare the two jumps at 37.5 and 40 seconds. Both kinds of jump turn yellow 810 ms before contact and accept takeoffs up to 100 ms before yellow. A takeoff during the last 140 ms of an earlier landing can be queued for the next obstacle. Swings allow at least five seconds between the roof edge and the next contact.
+In **Workout → Cardio**, the first gap arrives at 2.5 seconds, the high arm at 4.375 and the first two drones at 6.25 and 7.5. For the amber rail at 10 seconds, step left or jump. The rider at 15.625 requires a dodge. If you jumped the rail, step right. If you stepped left, return to center. The first triple arrives at 45.625, 46.875 and 48.125 seconds. Each punch needs a fresh strike. After a miss, the next drone still follows the count.
+
+In **Story** with the intro off, the first jump is at 9 seconds, the first punch at 11.5, the low arm at 14, the duck at 16.5 and the swing at 19. Compare the two jumps at 37.5 and 40 seconds.
+
+These times mark contact. **Move when the cue turns yellow**, 900 ms before a gap, low arm or duck, 750 ms before a punch, 1,150 ms before a lane obstacle (including a rail jump) and 1,250 ms before a swing. A jump up to 100 ms before yellow still counts. A takeoff during the last 140 ms of an earlier landing can be queued for the next obstacle.
 
 Pause after a few encounters or finish a run, then choose **Save timing report**. The JSON stays on your device and contains the last 1,024 judged encounters. It has no video or pose coordinates.
 
 | Field | How to read it |
 |---|---|
 | `targetSec` | Scheduled contact in seconds of game time |
+| `gate`, `inputKind` | A lane obstacle is a `rail` or a `rider`. The first matching input can show `jump` or `lane` on a rail |
+| `combo.hit`, `combo.size` | Position in a set of punches and total drones in the set |
 | `cueMs`, `yellowMs` | First displayed cue and yellow prompt, relative to contact. Negative means early |
 | `intentMs`, `inputMs` | First matching movement signal and first matching recognized action, also relative to contact |
 | `sampleToHandlerMs` | Time from the webcam frame callback timestamp to handling the action. This excludes camera capture and display delay |
@@ -52,7 +62,7 @@ A missing timestamp means the corresponding event wasn't observed. For example, 
 
 The four multipart Blender models adapt the supplied references for Miles, Gwen, the hooded Green Goblin and the masked Superior Octopus. The game uses the same hero models in character selection, cutscenes and gameplay. Run Blender in a scratch directory with `blender -b --python /absolute/path/to/art/runners.py` to regenerate them. Copy miles.glb, gwen.glb, goblin.glb and octopus.glb to public/. Three.js assembles the local pivots, drives the joints and draws the world. The skyline and façade atlas are generated images. Three.js animates the glider and four segmented mechanical arms. [One arm sweeps across the route](arm.jpg) at the height of the required jump or duck. Nearby buildings, rooftop pieces, machinery and characters are geometry. The C++ movement curves and lateral response ship as public/flight.wasm. To rebuild with Zig 0.13, run `sh art/compile.sh` at the project root.
 
-Run `npm test` and `npm run build`. The tests include synthetic body samples at 15, 24, 30 and 60 frames per second with 50 or 100 ms of simulated delay and three response times. Physical fatigue, tracking in an actual room and perceived lag still need hands-on testing.
+Run `npm test` and `npm run build`. The tests replay Story and both Cardio rail choices through the gesture engine using synthetic body samples at 15, 24, 30 and 60 frames per second, with 50 or 100 ms of simulated delay and three response times. Physical fatigue, tracking in an actual room and perceived lag still need hands-on testing.
 
 ## Audio
 

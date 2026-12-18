@@ -89,20 +89,38 @@ function drone() {
   return { g, update };
 }
 
+// The low rail has a solid top edge and upward chevrons. The rider's
+// crossed red beams stay at torso height, even before he comes into view.
+function laneBlock() {
+  const root = new T.Group();
+  const beams = new T.Group();
+  const rail = new T.Group();
+  root.add(beams, rail);
+  for (const y of [0.48, 1.35]) {
+    box(beams, coral, 0, y, 0, 2.45, 0.07, 0.06);
+    box(beams, 0xffbfd4, 0, y, 0.04, 2.45, 0.024, 0.02);
+  }
+  for (const k of [-1, 1]) box(beams, coral, 0, 0.9, 0, 0.85, 0.11, 0.08).rotation.z = k * 0.8;
+
+  const amber = 0xffae24;
+  box(rail, ink, 0, 0.31, 0, 2.49, 0.5, 0.24);
+  box(rail, amber, 0, 0.56, 0, 2.49, 0.09, 0.28);
+  box(rail, 0xffec90, 0, 0.61, 0, 2.49, 0.025, 0.27);
+  for (const k of [-1, 1]) {
+    box(rail, 0x302541, k * 1.08, 0.16, 0, 0.22, 0.32, 0.56);
+    for (const x of [0.6, 0.92])
+      box(rail, amber, k * x, 0.31, 0.13, 0.14, 0.39, 0.02).rotation.z = k * 0.56;
+    box(rail, 0xfff8c7, k * 0.14, 0.3, 0.14, 0.4, 0.1, 0.04).rotation.z = -k * 0.65;
+  }
+  return { root, beams, rail };
+}
+
 export function threat() {
   const g = new T.Group();
   const bot = drone();
   const sweep = new T.Group();
-  const danger = [-1, 1].map(() => {
-    const gate = new T.Group();
-    sweep.add(gate);
-    for (const y of [0.48, 1.35]) {
-      box(gate, coral, 0, y, 0, 2.45, 0.07, 0.06);
-      box(gate, 0xffbfd4, 0, y, 0.04, 2.45, 0.024, 0.02);
-    }
-    for (const k of [-1, 1]) box(gate, coral, 0, 0.9, 0, 0.85, 0.11, 0.08).rotation.z = k * 0.8;
-    return gate;
-  });
+  const danger = [laneBlock(), laneBlock()];
+  for (const gate of danger) sweep.add(gate.root);
   const opening = new T.Group();
   for (const k of [-1, 1])
     box(opening, ice, 0.34 * k, 0.06, 0, 0.95, 0.028, 0.19).rotation.y = -k * 0.65;
@@ -119,8 +137,12 @@ export function threat() {
       const blocked = [-1, 0, 1].filter((l) => l !== safe);
       sweep.position.z = z;
       opening.position.x = safe * 2.55;
-      danger.forEach((gate, i) => (gate.position.x = blocked[i] * 2.55));
-      if (z > -46 && z < 4 && !goblin.root.visible) {
+      danger.forEach(({ root, beams, rail }, i) => {
+        root.position.x = blocked[i] * 2.55;
+        beams.visible = !b.low;
+        rail.visible = !!b.low;
+      });
+      if (!b.low && z > -46 && z < 4 && !goblin.root.visible) {
         const o = goblin.root;
         o.visible = true;
         const approach = clamp((-z - 9) / 37);

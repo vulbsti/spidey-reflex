@@ -46,7 +46,7 @@ export class Chase {
     const arm =
       intro !== null ? intro >= 6.1 && intro < 9 : b?.kind === 'slide' || b?.kind === 'vault';
     const drone = intro === null && b?.kind === 'punch';
-    const glider = intro !== null ? intro < 6.1 : !!b && !b.width && !arm;
+    const glider = intro !== null ? intro < 6.1 : !!b && !b.width && !b.low && !arm;
     const rush = drone && r.strike?.beat === b ? 0 : glider || arm ? close * close : 0;
     const side =
       intro !== null

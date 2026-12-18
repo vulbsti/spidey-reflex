@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { City, box, facadesReady, glow, mesh, shimmer } from './city';
 import { characters, type Figure } from './hero';
-import { Run, speed } from './run';
+import { Run, speed, targets } from './run';
 import { threat } from './threats';
 import { Goblin, Octopus } from './villains';
 import { random, paint } from './paint';
@@ -244,6 +244,7 @@ export class Scene {
       doc = this.octopus.root;
     boss.visible = doc.visible = false;
     let used = 0;
+    let gateVisible = false;
     for (const b of r.beats) {
       if (
         opening ||
@@ -254,6 +255,11 @@ export class Scene {
         used >= this.threats.length
       )
         continue;
+      // The next opening depends on whether the player jumped the current rail.
+      if (b.at > r.t && targets[b.kind] !== undefined) {
+        if (gateVisible) continue;
+        gateVisible = true;
+      }
       const item = this.threats[used++];
       item.g.visible = !opening && !win;
       item.update(b, r, this.goblin, this.octopus);
