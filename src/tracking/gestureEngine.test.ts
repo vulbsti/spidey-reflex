@@ -541,6 +541,28 @@ describe('GestureEngine (biomechanics-tuned cardio tracking)', () => {
     expect(events).toEqual(['punch:left', 'punch:right']);
   });
 
+  it('does not credit a fast return to guard as another jab or a live strike', () => {
+    const engine = new GestureEngine();
+    const start = calibrateNeutral(engine);
+    const guard = {
+      leftWristAboveNose: -0.3, rightWristAboveNose: -0.3,
+      leftWristAboveShoulder: -0.1, rightWristAboveShoulder: -0.1,
+      leftForwardM: 0.12, rightForwardM: 0.12,
+      leftElbowDeg: 95, rightElbowDeg: 95,
+      leftVisible: true, rightVisible: true,
+    };
+    const move = (ms: number, leftForwardM: number) =>
+      engine.process(makeSample(start + ms, { armData: { ...guard, leftForwardM } })).actions;
+    move(33, 0.12);
+    expect(move(66, 0.36)).toMatchObject([{ kind: 'punch', hand: 'left' }]);
+    for (let t = 99; t <= 495; t += 33) move(t, 0.42);
+    expect(move(528, 0.24)).toEqual([]);
+    expect(engine.getLiveMotionIntent(start + 528).isPunchingForward).toBe(false);
+    expect(move(561, 0.39)).toMatchObject([{ kind: 'punch', hand: 'left' }]);
+    engine.process(makeSample(start + 700, { detected: false }));
+    expect(engine.getLiveMotionIntent(start + 700).timestampMs).toBe(start + 561);
+  });
+
   it('detects Spider-Man Web-Swing (hands high + pull) without triggering shoulder-shrug jump or false punch', () => {
     const engine = new GestureEngine();
     let t = calibrateNeutral(engine, 0, {
