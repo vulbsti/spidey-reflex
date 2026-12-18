@@ -1,6 +1,7 @@
 import type { Beat, Challenge, Line, Run } from './run';
 
 const mistakes = {
+  punch: [['mGlider2', 'mSave'], ['gSave']],
   glider: [
     ['mGlider', 'mGlider2', 'mSave'],
     ['gGlider', 'gGlider2', 'gSave'],
@@ -22,7 +23,7 @@ const taunts = { glider: ['gob2', 'gob3', 'gob1'], arm: ['ock1', 'ock2', 'ock3']
 const chapters = [null, 'crane', 'canyon', 'train', 'broadway', 'tower'] as const;
 
 function source(kind: Challenge) {
-  if (kind === 'jump' || kind === 'swing') return kind;
+  if (kind === 'jump' || kind === 'swing' || kind === 'punch') return kind;
   return kind === 'slide' || kind === 'vault' ? 'arm' : 'glider';
 }
 

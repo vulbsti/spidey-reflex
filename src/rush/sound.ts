@@ -84,6 +84,9 @@ export class Score {
   }
   effect(sound: Parameters<Run['onSound']>[0]) {
     switch (sound) {
+      case 'smash':
+        this.fx.playPunch();
+        return this.fx.playSmash();
       case 'duck':
         return this.fx.playDuck();
       case 'jump':

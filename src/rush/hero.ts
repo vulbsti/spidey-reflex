@@ -119,7 +119,7 @@ export class Figure {
       jump = r.flight?.kind === 'jump';
     const reach = r.flight?.side ?? 1,
       phase = r.phase;
-    const tuck = jump && r.flight?.beat ? Math.sin(Math.PI * phase) : 0;
+    const tuck = jump && r.flight?.beat?.kind === 'jump' ? Math.sin(Math.PI * phase) : 0;
     const stumble = Math.max(0, 1 - (r.t - r.miss) * 2);
     const run = !swing && !jump && !r.duck;
     this.body.position.y = r.duck ? 0.34 : run ? 0.958 + 0.047 * Math.cos(p * 2) : 0.98;
@@ -138,6 +138,13 @@ export class Figure {
       run ? 0.3 * Math.cos(p) : swing ? reach * 0.39 : 0,
       0,
     );
+    // Snap the striking shoulder forward, keep the other glove in guard,
+    // then unwind into the running cycle without freezing the legs.
+    const age = r.strike && run ? r.t - r.strike.time : Infinity;
+    const jab = Math.min(1, age / 0.085) * Math.max(0, Math.min(1, (0.37 - age) / 0.23));
+    const side = r.strike?.side ?? 1;
+    this.chest.rotation.y += (side * 0.53 - this.chest.rotation.y) * jab;
+    this.chest.rotation.x -= jab * 0.12;
     this.head.rotation.set(-this.chest.rotation.x * 0.8, -0.6 * this.chest.rotation.y, 0);
     for (const { k, arm, hand, leg, shin, boot } of this.limbs) {
       const a = Math.sin(p) * k;
@@ -157,6 +164,12 @@ export class Figure {
                 : 0.27 + 0.12 * a),
       );
       hand.rotation.set(r.duck ? 0.38 : swing ? 0.16 : jump ? 0.28 + tuck : 0.94 + 0.48 * a, 0, 0);
+      if (jab > 0) {
+        const strike = k === side;
+        arm.rotation.x += ((strike ? 2.02 : 0.64) - arm.rotation.x) * jab;
+        arm.rotation.z += ((strike ? k * 0.27 : k * 0.45) - arm.rotation.z) * jab;
+        hand.rotation.x += ((strike ? 0.12 : 2.02) - hand.rotation.x) * jab;
+      }
       leg.rotation.set(
         r.duck
           ? raised

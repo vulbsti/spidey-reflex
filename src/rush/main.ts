@@ -2,6 +2,7 @@ import './style.css';
 import { WebcamController } from '../tracking/webcamController';
 import type { Lane, PlayerActionEvent } from '../types';
 import { Run, speed, stageNames, type Physics, type Mode, type Line } from './run';
+import { preview, yellow, type Pace } from './route';
 import { Scene } from './scene';
 import { Score } from './sound';
 import lines from './lines.json';
@@ -32,7 +33,8 @@ let time = 0,
   lastSeen = 0,
   calibResume = false,
   ready = false;
-const bestKey = () => 'reflex-blackout-' + mode;
+const bestKey = () =>
+  'reflex-blackout-v2-' + mode + (mode === 'Workout' ? '-' + run.pace + '-' + run.duration : '');
 const queue: [number, Line][] = [
   [0.06, 'screen'],
   [2.28, 'wave'],
@@ -60,6 +62,7 @@ function setState(s: State) {
   el('camView').classList.toggle('large', s === 'calibrate');
   el('panel').className =
     s === 'calibrate' ? 'calibrating' : s === 'finish' && run?.victory ? 'won' : '';
+  show('timing', (s === 'pause' || s === 'finish') && run.timing.entries.length > 0);
   show('settings', s === 'pause' && webcam.isActive);
   show('restart', s !== 'calibrate');
   show('resume', s !== 'finish');
@@ -88,6 +91,8 @@ function summary() {
       ' jumps  ·  ' +
       a.slides +
       ' slides  ·  ' +
+      a.punches +
+      ' punches  ·  ' +
       a.swings +
       ' swings',
   );
@@ -101,7 +106,7 @@ function pause(lost = false) {
     lost ? 'Tracking lost' : 'Take a breath',
     lost
       ? 'Step back into view, or recalibrate.'
-      : 'Move with A/D, jump with Space, duck with S, swing with E. Q switches heroes.',
+      : 'Move with A/D, jump with Space, duck with S, punch with F, swing with E. Q switches heroes.',
   );
   text('resume', 'Resume');
 }
@@ -130,6 +135,7 @@ function begin() {
     mode,
     mode === 'Workout' ? Number(el<HTMLSelectElement>('minutes').value) * 60 : 360,
     attempt++,
+    mode === 'Workout' ? (el<HTMLSelectElement>('pace').value as Pace) : 'Cardio',
   );
   run.hero = hero;
   run.assisted = webcam.isActive && webcam.currentEngine === 'turbo-cv';
@@ -150,13 +156,13 @@ const webcam = new WebcamController(document.querySelector('video')!, el('overla
     }
   },
   onMotionIntent(i) {
-    if (state === 'live') run.intent = i;
+    if (state === 'live') run.observe(i);
   },
   onTelemetry(t) {
     if (t.detected) lastSeen = performance.now();
     text(
       'tracker',
-      (t.supportsArmActions ? 'POSE' : 'AUTO SWING') +
+      (t.supportsArmActions ? 'POSE' : 'AUTO ARMS') +
         ' / ' +
         (t.detected ? t.lastTriggerLabel || 'READY' : 'FINDING YOU'),
     );
@@ -241,7 +247,7 @@ choose('modes', (_, b) => {
         ? 'NO FINISH LINE • 3 LIVES'
         : 'TIMED SESSION • UNLIMITED LIVES',
   );
-  show('minutes', mode === 'Workout');
+  show('workout', mode === 'Workout');
   show('introToggle', mode === 'Story');
 });
 click('introToggle', () => {
@@ -265,6 +271,24 @@ click('recal', () => void calibrate(true));
 el<HTMLInputElement>('sensitivity').oninput = (e) =>
   webcam.setSensitivity(Number((e.target as HTMLInputElement).value));
 click('restart', begin);
+click('timing', () => {
+  const data = JSON.stringify(
+    {
+      mode,
+      pace: run.pace,
+      seconds: run.t,
+      input: webcam.isActive ? webcam.currentEngine : 'keyboard',
+      entries: run.timing.entries,
+    },
+    null,
+    2,
+  );
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
+  a.download = 'blackout-timing-' + Date.now() + '.json';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+});
 click('exit', () => {
   token++;
   webcam.cancelCalibration();
@@ -310,6 +334,13 @@ window.addEventListener('keydown', (e) => {
   if (['w', 'arrowup', ' '].includes(k)) keyAction('jump');
   if (k === 's' || k === 'arrowdown') keyAction('duck-start');
   if (k === 'e') keyAction('swing');
+  if (k === 'f')
+    run.action({
+      kind: 'punch',
+      hand: run.strike?.side === 1 ? 'left' : 'right',
+      source: 'keyboard',
+      timestampMs: performance.now(),
+    });
 });
 window.addEventListener('keyup', (e) => {
   if (state === 'live' && ['s', 'arrowdown'].includes(e.key.toLowerCase())) keyAction('duck-end');
@@ -329,46 +360,55 @@ const labels = {
   vault: '↑ Jump',
   slide: '↓ Duck',
   swing: '↗ Swing',
+  punch: 'Punch',
 };
 function hud() {
   const b = run.next,
     dt = b?.at - run.t;
   text('stage', stageNames[run.stage]);
-  show('objective', run.mode === 'Story');
+  show('objective', run.mode !== 'Endless');
   if (run.mode === 'Story')
     text('objective', 'OSCORP TOWER  /  ' + Math.ceil((run.duration - run.t) * speed) + ' M');
   text(
     'points',
     (run.hero ? 'GWEN' : 'MILES') + '  /  ' + run.score + ' PTS  ·  ' + run.streak + ' CLEAN',
   );
-  text(
-    'health',
-    run.mode === 'Workout'
-      ? Math.ceil(run.duration - run.t) + ' s'
-      : '♥'.repeat(run.hearts) + '♡'.repeat(3 - run.hearts),
-  );
+  if (run.mode === 'Workout') {
+    const remaining = Math.ceil(run.duration - run.t);
+    const lighter = run.pace === 'Cardio' && Math.floor(run.t / 30) % 3 === 2;
+    text('health', Math.floor(remaining / 60) + ':' + String(remaining % 60).padStart(2, '0'));
+    text('objective', lighter ? 'Recovery' : run.pace);
+  } else text('health', '♥'.repeat(run.hearts) + '♡'.repeat(3 - run.hearts));
   el('progress').firstElementChild!.setAttribute(
     'style',
     'width:' + (run.mode === 'Endless' ? (run.t % 60) / 60 : run.t / run.duration) * 100 + '%',
   );
-  const visible = b && dt < 1.85 && (!run.flight || run.flight.beat !== b);
-  show('cue', !!visible);
-  if (visible) {
+  const struck = b && run.strike?.beat === b;
+  const visible = b && dt <= preview && run.flight?.beat !== b && !struck;
+  const burst = run.strike && run.t - run.strike.time < 0.35;
+  show('cue', !!visible || !!burst);
+  if (visible || burst) {
     const cue = el('cue');
-    const label = run.assisted && b.kind === 'swing' ? 'Auto swing' : labels[b.kind];
+    const auto = run.assisted && (b?.kind === 'swing' || b?.kind === 'punch');
+    const punch = b?.kind === 'punch';
+    const hint = !punch || auto ? '' : webcam.isActive ? 'Either hand' : 'F';
+    const now = !!visible && dt <= yellow[b.kind];
+    if (visible && !burst) run.timing.cue(b, run.t, now);
+    const label = burst
+      ? 'Smash!'
+      : auto
+        ? 'Auto ' + b.kind
+        : b.pair
+          ? 'Punch ' + b.pair + '/2'
+          : labels[b.kind];
     if (cue.firstElementChild!.textContent !== label) cue.firstElementChild!.textContent = label;
-    cue.querySelector('i')!.style.width = (1 - dt / 1.85) * 100 + '%';
-    cue.classList.toggle(
-      'now',
-      dt <
-        (b.kind === 'swing'
-          ? 1.25
-          : b.kind === 'jump'
-            ? 0.81
-            : b.kind === 'vault' || b.kind === 'slide'
-              ? 0.56
-              : 1.15),
-    );
+    const sub = cue.querySelector('small')!;
+    const help = burst ? '' : hint;
+    if (sub.textContent !== help) sub.textContent = help;
+    cue.querySelector('i')!.style.width = (burst ? 0 : (1 - dt / preview) * 100) + '%';
+    cue.classList.toggle('now', now && !burst);
+    cue.classList.toggle('punch', punch && !auto);
+    cue.classList.toggle('smash', !!burst);
   }
   el('ouch').style.opacity = String(Math.max(0, 1 - (run.t - run.miss) * 2));
   caption(run.line);
@@ -379,9 +419,11 @@ function hud() {
       : run.t - run.miss < 1
         ? 'Hit!  Keep moving'
         : run.t < 3
-          ? webcam.isActive
-            ? 'STEP  •  JUMP  •  DUCK  •  REACH UP'
-            : 'A / D   MOVE      SPACE   JUMP      S   DUCK      E   SWING'
+          ? run.assisted
+            ? 'STEP  •  JUMP  •  DUCK  •  AUTOMATIC PUNCHES AND SWINGS'
+            : webcam.isActive
+              ? 'STEP  •  JUMP  •  DUCK  •  PUNCH  •  REACH UP'
+              : 'A / D   MOVE      SPACE   JUMP      S   DUCK      F   PUNCH      E   SWING'
           : '',
   );
 }
@@ -416,8 +458,8 @@ function frame(now: number) {
     }
     if (elapsed > 6) caption();
   } else {
-    sound.update(run, state === 'intro' ? elapsed : null);
     if (state === 'intro') {
+      sound.update(run, elapsed);
       text(
         'shot',
         elapsed < 3.4
@@ -442,6 +484,7 @@ function frame(now: number) {
         return;
       }
       for (let left = dt; left > 0; left -= 1 / 90) run.tick(Math.min(1 / 90, left), now);
+      if (!run.over) sound.update(run, null);
       hud();
       if (run.over) finish();
     }

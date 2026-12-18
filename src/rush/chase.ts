@@ -45,9 +45,19 @@ export class Chase {
     const close = Math.min(1, Math.max(0, 1 - eta / 2.6));
     const arm =
       intro !== null ? intro >= 6.1 && intro < 9 : b?.kind === 'slide' || b?.kind === 'vault';
+    const drone = intro === null && b?.kind === 'punch';
     const glider = intro !== null ? intro < 6.1 : !!b && !b.width && !arm;
-    const rush = glider || arm ? close * close : 0;
-    const side = intro !== null ? 1 : arm ? -b.side : b?.kind === 'left' ? 1 : -1;
+    const rush = drone && r.strike?.beat === b ? 0 : glider || arm ? close * close : 0;
+    const side =
+      intro !== null
+        ? 1
+        : drone
+          ? b.side * (1 - close)
+          : arm
+            ? -b.side
+            : b?.kind === 'left'
+              ? 1
+              : -1;
     this.air.gain.setTargetAtTime(0.085 + swing * 0.15 + rush * 0.1, now, 0.12);
     this.filter.frequency.setTargetAtTime(
       380 + 90 * Math.sin(now * 2) + 1350 * swing + 750 * rush,
@@ -57,7 +67,7 @@ export class Chase {
     this.pan.pan.setTargetAtTime(side * (0.85 - rush * 0.7), now, 0.13);
     this.motor.gain.setTargetAtTime(rush * (arm ? 0.032 : 0.078), now, 0.08);
     this.drive.frequency.setTargetAtTime(
-      (arm ? 215 : 58) + 88 * close + 5 * Math.sin(now * 23),
+      (arm ? 215 : drone ? 136 : 58) + 88 * close + 5 * Math.sin(now * 23),
       now,
       0.05,
     );
