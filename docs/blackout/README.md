@@ -34,11 +34,11 @@ Run `npm test` and `npm run build`. Scripted movement covers successful completi
 
 ## Audio
 
-[Listen to 32 seconds of a scripted chase](chase-preview.mp3). The capture uses the browser score. Miles hits a glider at four seconds. Goblin gets a comeback on the next pass, then Gwen takes over and clips a glider of her own.
+[Listen to 32 seconds of a scripted chase](chase-preview.mp3). The capture uses the browser score. Miles hits a glider at four seconds. Goblin gets a comeback on the next pass, then Gwen takes over and clips a glider of her own. This capture predates the current Miles voice.
 
-The game ships with 47 locally played ElevenLabs recordings. The four stock voices are Liam for Miles, Jessica for Gwen, Harry for Goblin and George for Octavius. All lines have subtitles. They work without an account or runtime voice requests. The music and chase effects drop in volume during speech. In a clean run, listen for Octavius predicting your next move. Duck in time to get a comeback. Miss it and the active hero reacts to the hit. The next attempt rotates the lines.
+The game ships with 47 locally played ElevenLabs recordings. The voices are Andray for Miles, Jessica for Gwen, Harry for Goblin and George for Octavius. **Read the [voice and tone guide](voice-guide.md) before writing or recording dialogue.** All lines have subtitles. They work without an account or runtime voice requests. The music and chase effects drop in volume during speech. In a clean run, listen for Octavius predicting your next move. Duck in time to get a comeback. Miss it and the active hero reacts to the hit. The next attempt rotates the lines.
 
-To regenerate a line, run `art/voices.py` from a scratch directory containing a copy of `src/rush/lines.json` with the desired entries. Set `ELEVENLABS_API_KEY` in the process environment. The script only generates missing files in `vo/`. Match the new take to the shipped volume (about −17 LUFS and a −2 dB true peak ceiling), check the line against its caption window and copy it to `src/rush/vo/`. Keep credentials outside the repository.
+To regenerate a line, run `art/voices.py` from a scratch directory containing a copy of `src/rush/lines.json` with the desired entries. Set `ELEVENLABS_API_KEY` in the process environment. The script only generates missing files in `vo/`. Match the new take to the shipped volume (about −20 LUFS and a −2 dB true peak ceiling), check the line against its caption window and copy it to `src/rush/vo/`. Keep credentials outside the repository.
 
 ### Suno prompts
 

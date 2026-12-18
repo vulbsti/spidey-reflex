@@ -29,6 +29,10 @@ Keyboard controls (`A/D` or `←/→`, `W/↑/Space` Jump, `S/↓` Duck, `P/Esc`
 
 See [docs/motion-capture-and-game-feel.md](docs/motion-capture-and-game-feel.md) for everything learned about low-latency webcam pose tracking, human cardio biomechanics, calibration, and eliminating "experiential lag" through game feel.
 
+## Dialogue and voices
+
+Before writing or recording any character line, read the [voice and tone guide](docs/blackout/voice-guide.md). It covers the cast (Miles is voiced by **Andray**), how each character talks, and the recording steps.
+
 ## Workflow
 
 `main` is the synced branch. All changes land through pull requests:

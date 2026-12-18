@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Neightwatcher · Movement rehearsal</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101016;color:#f4f4fb;font:16px/1.4 system-ui,sans-serif}
+main{max-width:1060px;margin:auto;padding:clamp(14px,3vw,36px);--lime:#cdff60}
+header,nav,.controls,.meta,.flex{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{margin-bottom:1.4em}small,.tiny{font-size:12px;font-weight:700;letter-spacing:.13em;text-transform:uppercase;color:#b5b4c4}
+b{color:var(--lime)}
+button{border:1px solid #494856;border-radius:12px;padding:13px 17px;font:inherit;font-weight:650;color:inherit;background:#23232e;cursor:pointer}
+button:hover{border-color:#fff}button:focus-visible{outline:3px solid #69cbfd}
+nav{align-items:stretch}nav button{text-align:left;flex:1;font-size:clamp(16px,2vw,20px)}
+button span{display:block;font-size:14px;font-weight:400;color:#c2c2d0;margin-top:3px}
+[aria-pressed=true]{border-color:var(--lime);background:#22291c}
+[aria-pressed=true] strong{color:var(--lime)}
+section{margin:1.25rem 0;background:#1b1b25;border-radius:18px;text-align:center;padding:20px;position:relative;overflow:hidden}
+#move{font-size:clamp(55px,12vw,132px);font-weight:900;letter-spacing:-.06em;line-height:1.14;margin:1.5vh auto;text-transform:uppercase}
+#note{font-size:clamp(16px,2vw,23px);font-weight:500;min-height:1.6em}
+section.go{background:#ffdb59;color:#141410}
+.go .tiny{color:#3f3619}
+.bar{height:9px;border-radius:6px;background:#555564;margin:18px auto 0;overflow:hidden;max-width:600px}
+#fill{height:100%;background:#fff;width:0}
+.go #fill{background:#201f12}
+#start{color:#121516;background:var(--lime);min-width:125px;border-color:transparent}
+time{font-variant-numeric:tabular-nums;white-space:nowrap;font-size:15px}
+.track{position:relative;height:55px;margin:18px 0 7px;background:repeating-linear-gradient(90deg,#292935 0px,#292935 1px,transparent 1px,transparent 8.33333%)}
+.tick{position:absolute;transform:translateX(-50%);font-size:12px;font-weight:800;display:flex;align-items:center;justify-content:center;top:10px;height:34px;width:3.3%;color:#16161e;border-radius:5px;background:#b3b6cc}
+.jump{background:#b7a0ff}.punch{background:#61e3eb}.swing{background:#ff9e81}
+#mark{position:absolute;height:100%;border-left:2px solid white;box-shadow:0 0 3px black;pointer-events:none}
+input{cursor:pointer;accent-color:var(--lime);min-width:20px;flex:1}
+footer{font-size:14px;color:#bcbbcb;margin-top:22px}
+@media(max-width:620px){button{padding:11px 9px}button span{font-size:12px}#start{min-width:72px}.controls{gap:7px}.tiny,small{font-size:10px}.tick{font-size:10px}time{font-size:12px}section{padding:16px 8px}header{gap:4px}}
+</style>
+<main>
+<header><small><b>Neightwatcher</b> &nbsp; / &nbsp; Pace trial</small><small>60 sec · No camera</small></header>
+<nav><button id="a" aria-pressed="false"><strong>A &nbsp; Story</strong><span>4 jumps · 11 lane cues · 3 ducks · 2 swings</span></button>
+<button id="b" aria-pressed="true"><strong>B &nbsp; Cardio</strong><span>8 jumps · 4 punches · 4 lane cues · 2 ducks · 2 swings</span></button></nav>
+<section id="screen">
+<div class="tiny" id="signal">20 cues · Move on yellow</div>
+<div id="move">Ready</div>
+<div id="note">Punch with either hand. Reach up to swing.</div>
+<div class="bar"><div id="fill"></div></div>
+</section>
+<div class="controls"><button id="start">Play</button><button id="reset">Restart</button>
+<input type="range" min="0" max="60" step=".01" value="0" id="seek" aria-label="Position in seconds">
+<time id="clock">0:00 / 1:00</time></div>
+<div class="track" id="track"></div>
+<div class="meta"><small><span style="color:#b7a0ff">J Jump</span> &nbsp; <span style="color:#61e3eb">P Punch</span> &nbsp; <span style="color:#ff9e81">S Swing</span></small><small>D Duck · C Center</small></div>
+<footer>Try both rounds with the same music and timing. Step left or right and hold your lane until the next direction. Watch for a move you can see coming but still feel rushed to finish. This rehearsal does not score movement.</footer>
+<audio id="music" preload="auto" src="data:audio/mpeg;base64,MP3DATA"></audio>
+</main>
+<script>
+const $=id=>document.getElementById(id), m=$('music'), position=$('seek'), play=$('start');
+const story=[[4.0, "L"], [6.5, "C"], [9.0, "J"], [11.5, "D"], [14.0, "R"], [16.5, "C"], [19.0, "S"], [24.0, "L"], [26.5, "J"], [29.0, "C"], [32.5, "R"], [35.0, "D"], [37.5, "C"], [40.0, "V"], [42.5, "L"], [45.0, "C"], [47.5, "S"], [52.5, "D"], [55.0, "J"], [57.5, "R"]];
+const rounds={a:story,b:story.map(([at],i)=>[at,'LCJPVDSJPVRCJVPDSJPV'[i]])};
+const moves={L:['Left','Step to the left',1.15],R:['Right','Step to the right',1.15],C:['Center','Back to the middle',1.15],J:['Jump','Clear the gap',.81],V:['Jump','Over the low bar',.56],D:['Duck','Under the high bar',.56],P:['Punch','One punch · Either hand',.7],S:['Swing','Reach overhead',1.25]};
+let mode='b',mark;
+function choose(k){
+ mode=k;
+ for(const id of ['a','b']) $(id).setAttribute('aria-pressed',String(k===id));
+ const tr=$('track');tr.replaceChildren();
+ for(const [at,code] of rounds[k]){
+  const n=document.createElement('div');n.className='tick '+({J:'jump',V:'jump',P:'punch',S:'swing'}[code]||'');
+  n.textContent=code==='V'?'J':code;n.style.left=at/60*100+'%';n.title=at+' s · '+moves[code][1];tr.append(n);
+ }
+ mark=document.createElement('div');mark.id='mark';tr.append(mark);restart();
+}
+function restart(){m.pause();m.currentTime=0;draw()}
+function draw(){
+ const t=Math.min(60,m.currentTime),r=rounds[mode],idx=r.findIndex(([s])=>s>t);
+ const [at,code]=r[idx]||[Infinity,''],dt=at-t;
+ const [name,tip,win]=moves[code]||[];
+ const show=dt<1.85,go=show&&dt<win,ended=m.ended||t>=59.99;
+ const swinging=r.some(([s,c])=>c==='S'&&t>=s&&t<s+2.775);
+ const ready=t===0&&m.paused;
+ $('screen').classList.toggle('go',go);
+ $('move').textContent=show?name:ended?'Done':ready?'Ready':swinging?'Glide':idx<0?'Finish':idx===0?'Get set':'Ready';
+ $('signal').textContent=show?((go?'Move now':'Get ready')+' · '+(idx+1)+' / 20'):ended?'Round complete':ready?'20 cues · Move on yellow':swinging?'Recovery':'Move on yellow';
+ $('note').textContent=show?tip:ready?(mode==='b'?'Punch with either hand. Reach up to swing.':'Step on direction cues. Reach up to swing.'):ended?'Which transitions felt rushed?':swinging?'Relax your arms':idx===0?'Start in the middle':idx<0?'Ease off':'Stay in your lane';
+ $('fill').style.width=(show?(1-dt/1.85)*100:0)+'%';
+ mark.style.left=t/60*100+'%'; position.value=t;
+ $('clock').textContent=(ended?'1:00':'0:'+String(Math.floor(t)).padStart(2,'0'))+' / 1:00';
+ play.textContent=m.paused?(ended?'Replay':t?'Resume':'Play'):'Pause';
+}
+function frame(){draw();if(!m.paused)requestAnimationFrame(frame)}
+function toggle(){if(m.paused){if(m.ended||m.currentTime>=59.99)m.currentTime=0;m.play().catch(()=>{$('note').textContent='Audio could not start. Open this file in Chrome.'})}else m.pause()}
+m.onplay=frame;m.onpause=draw;m.onended=draw;m.onseeked=draw;
+position.oninput=()=>{m.currentTime=+position.value;draw()};
+$('a').onclick=()=>choose('a');$('b').onclick=()=>choose('b');play.onclick=toggle;$('reset').onclick=restart;
+document.onkeydown=e=>{if(e.code==='Space'&&!e.repeat&&e.target.tagName!=='BUTTON'){e.preventDefault();toggle()}};
+document.onvisibilitychange=()=>{if(document.hidden)m.pause()};
+choose('b');
+</script>
+</html>
