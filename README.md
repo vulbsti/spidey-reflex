@@ -1,6 +1,6 @@
 # Reflex — Blackout
 
-The default game is **[Spider-Man • Blackout](docs/blackout/README.md)**, a full-body rooftop chase to Oscorp Tower with Miles Morales and Gwen Stacy. Choose a six-minute mission, an endless run or a timed workout. The link includes controls, actual 3D frames, development notes and Suno prompts. The classic game remains at [classic.html](classic.html).
+The default game is **[Spider-Man • Blackout](docs/blackout/README.md)**, a full-body rooftop chase to Oscorp Tower with Miles Morales and Gwen Stacy. Choose a six-minute mission, an endless run or a timed workout. Step around or jump over amber rails, dodge the rider and punch the ringed drones with either hand (F on keyboard). Story and Workout’s Cardio mode share the opening and obstacle pacing, with jumps, ducks and shuffled sets of two to eight punches. The [play guide](docs/blackout/README.md#playing) covers the controls, workout intensity, timing reports and the adaptive Neightwatcher soundtrack. The classic game remains at [classic.html](classic.html).
 
 ## Classic runner
 

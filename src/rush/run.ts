@@ -1,11 +1,23 @@
+import {
+  canJump,
+  finaleSeconds,
+  finishMargin,
+  phrase,
+  preview,
+  targets,
+  usesCardio,
+  yellow,
+  type Beat,
+  type Mode,
+  type Pace,
+} from './route';
+import { matchesAction, matchesMotion, Timing } from './timing';
 import { Dialogue } from './dialogue';
 import type { Lane, LiveMotionIntent, PlayerActionEvent } from '../types';
 import type lines from './lines.json';
 
+export { phrase, targets, type Beat, type Challenge, type Mode } from './route';
 export type Line = keyof typeof lines;
-export type Mode = 'Story' | 'Endless' | 'Workout';
-export type Challenge = 'left' | 'right' | 'center' | 'slide' | 'jump' | 'swing' | 'vault';
-export type Beat = { at: number; kind: Challenge; width: number; side: number };
 export type Physics = {
   jumpHeight(t: number, duration: number): number;
   swingHeight(t: number, length: number): number;
@@ -20,42 +32,6 @@ export const stageNames = [
   'Broadway • Signal loss',
   'Oscorp Tower • Cutoff',
 ];
-const patterns = [
-  ['L C J D R C S - L J C -', 'R D C V L C S - D J R -'],
-  ['V D L C R D S - J D C -', 'D L V C R D J C S - L -'],
-  ['S - R C S - L J C S - -', 'L S - D R C S - J L C -'],
-  ['J L C D R C S - J D L -', 'D R V C J L C V S - R -'],
-  ['L D R C S - V L J C D -', 'V R C L V C D J R S - -'],
-  ['R D C J L C S - D L V -', 'J R C D L V C D S - J -'],
-];
-const kinds: Record<string, Challenge> = {
-  L: 'left',
-  C: 'center',
-  R: 'right',
-  D: 'slide',
-  V: 'vault',
-  J: 'jump',
-  S: 'swing',
-};
-export const targets: Partial<Record<Challenge, Lane>> = { left: -1, center: 0, right: 1 };
-export function phrase(n: number, mode: Mode, seed: number): Beat[] {
-  const code =
-    mode === 'Story' ? n % 12 : Math.floor((Math.sin(n * 97 + seed) * 0.5 + 0.5) * 11.999);
-  const section = patterns[Math.floor(code / 2)][code % 2].split(' ');
-  const beats: Beat[] = [];
-  for (const [i, c] of section.entries()) {
-    if (c === '-' || (mode === 'Workout' && n % 3 === 2 && i % 2 === 1)) continue;
-    const at = n * 30 + 2.5 * (i + 1) + (n === 0 ? 1.5 : 0);
-    const kind = kinds[c];
-    beats.push({
-      at,
-      kind,
-      width: kind === 'jump' ? 5.8 : kind === 'swing' ? 42 : 0,
-      side: (i + n) % 2 ? 1 : -1,
-    });
-  }
-  return beats;
-}
 export type Flight = {
   start: number;
   end: number;
@@ -71,6 +47,9 @@ export class Run {
   intent?: LiveMotionIntent;
   flight?: Flight;
   held = false;
+  readonly timing = new Timing();
+  strike?: { beat: Beat; time: number; side: number; x: number };
+  private buffered?: { beat: Beat; event: PlayerActionEvent };
   duckUntil = 0;
   hits = 0;
   hearts = 3;
@@ -85,30 +64,44 @@ export class Run {
   victory = false;
   over = false;
   stage = 0;
+  readonly cardio: boolean;
+  private readonly districtSeconds: number;
   beats: Beat[] = [];
   index = 0;
   nextPhrase = 0;
-  seed = Math.random() * 300;
-  stats = { steps: 0, jumps: 0, slides: 0, swings: 0 };
+  readonly seed = Math.random() * 300;
+  stats = { steps: 0, jumps: 0, slides: 0, swings: 0, punches: 0 };
   line?: Line;
   private dialogue: Dialogue;
-  onSound: (sound: 'jump' | 'swing' | 'duck' | 'hit' | 'clear' | 'restore' | 'win') => void =
-    () => {};
+  onSound: (
+    sound: 'jump' | 'swing' | 'duck' | 'smash' | 'hit' | 'clear' | 'restore' | 'win',
+  ) => void = () => {};
   onLine: (line: Line) => void = () => {};
   constructor(
     public physics: Physics,
     public mode: Mode,
     public duration = 360,
     attempt = 0,
+    readonly pace: Pace = 'Cardio',
   ) {
     this.dialogue = new Dialogue(attempt);
     if (mode === 'Endless') this.duration = Infinity;
+    this.cardio = usesCardio(mode, pace);
+    // Both chases tell the story once. Spread the approach over the timer,
+    // saving the final minute for the tower. Obstacle spacing stays fixed.
+    this.districtSeconds =
+      this.cardio && this.duration > finaleSeconds
+        ? (this.duration - finaleSeconds) / (stageNames.length - 1)
+        : 60;
     this.extend();
   }
   private extend() {
+    // Keep the final three-beat move. Even a late vault lands before the finish.
     while (this.nextPhrase * 30 < this.t + 35 && this.nextPhrase * 30 < this.duration) {
       this.beats.push(
-        ...phrase(this.nextPhrase++, this.mode, this.seed).filter((b) => b.at < this.duration - 2),
+        ...phrase(this.nextPhrase++, this.mode, this.seed, this.pace).filter(
+          (b) => b.at <= this.duration - finishMargin,
+        ),
       );
     }
     if (this.index > 50) {
@@ -138,70 +131,144 @@ export class Run {
     this.hero = 1 - this.hero;
     this.swap = this.t;
   }
+  observe(i: LiveMotionIntent) {
+    this.intent = i;
+    const b = this.next;
+    if (b && b.at - this.t <= preview && matchesMotion(b, i, this.lane))
+      this.timing.motion(b, this.t);
+  }
   action(e: PlayerActionEvent) {
     if (this.over) return;
+    const b = this.next;
+    const lead = b ? b.at - this.t : Infinity;
+    if (lead <= preview) this.timing.input(b, this.t, e);
     if (e.kind === 'lane' && e.lane !== undefined && e.lane !== this.lane) {
       this.lane = e.lane;
       this.stats.steps++;
+      if (lead <= preview && targets[b.kind] === this.lane) this.timing.accept(b, this.t);
     }
-    if (e.kind === 'duck-end') this.held = false;
-    if (this.flight) return;
+    if (e.kind === 'duck-end') {
+      this.held = false;
+      if (this.buffered?.event.kind === 'duck-start') this.buffered = undefined;
+    }
+    if (this.flight) {
+      // A second real takeoff can precede the end of the avatar's arc. Never
+      // bank inputs for a later obstacle or repeat an already matched jump.
+      if (
+        b &&
+        this.flight.beat !== b &&
+        this.flight.end - this.t <= 0.14 &&
+        lead <= yellow[b.kind] + 0.1 &&
+        e.kind !== 'lane' &&
+        matchesAction(b, e)
+      )
+        this.buffered = { beat: b, event: e };
+      return;
+    }
     if (e.kind === 'duck-start') {
       if (!this.duck) this.stats.slides++;
       this.held = true;
-      this.duckUntil = this.t + 0.63;
+      this.duckUntil = this.t + yellow.slide + 0.1;
+      if (b?.kind === 'slide' && this.duckUntil >= b.at) this.timing.accept(b, this.t);
       this.onSound('duck');
     }
-    const b = this.next;
-    if (e.kind === 'swing' && b?.kind === 'swing' && b.at - this.t < 1.45) {
+    if (e.kind === 'swing' && b?.kind === 'swing' && lead <= yellow.swing + 0.2) {
       this.launch(b, e.hand === 'left' ? -1 : e.hand === 'right' ? 1 : b.side);
     }
     if (e.kind === 'jump') {
-      this.launch(b?.kind === 'jump' && b.at - this.t <= 0.88 ? b : undefined, 1);
+      this.launch(b && canJump(b) && lead <= yellow[b.kind] + 0.1 ? b : undefined, 1);
     }
+    if (e.kind === 'punch' && b?.kind === 'punch' && lead <= yellow.punch + 0.1) {
+      this.smash(b, e.hand === 'left' ? -1 : 1);
+    }
+  }
+  private smash(b: Beat, side: number, auto = false) {
+    if (this.strike?.beat === b) return;
+    this.strike = { beat: b, time: this.t, side, x: this.x };
+    if (!auto) {
+      this.stats.punches++;
+      this.timing.accept(b, this.t);
+    }
+    this.onSound('smash');
   }
   private launch(b: Beat | undefined, side: number, rescue = false) {
     const swing = b?.kind === 'swing';
-    const end = b ? b.at + b.width / speed + 0.15 : this.t + 0.79;
+    const end =
+      b?.kind === 'vault' || b?.low
+        ? Math.max(this.t + 0.67, b.at + 0.3)
+        : b
+          ? b.at + b.width / speed + 0.15
+          : this.t + 0.79;
     this.flight = { start: this.t, end, side, kind: swing ? 'swing' : 'jump', beat: b };
     if (!rescue) {
+      if (b) this.timing.accept(b, this.t);
       if (swing) this.stats.swings++;
       else this.stats.jumps++;
       this.onSound(swing ? 'swing' : 'jump');
     }
   }
+  // Jumping a rail can leave us centered instead of in the planned side lane.
+  // Commit the following opening now, before it is drawn. No moving targets.
+  private alignNextGate() {
+    for (let k = this.index; k < this.beats.length; k++) {
+      const gate = this.beats[k];
+      if (targets[gate.kind] === undefined) continue;
+      if (this.lane !== 0) gate.kind = 'center';
+      else if (gate.kind === 'center') gate.kind = gate.side < 0 ? 'left' : 'right';
+      return;
+    }
+  }
   private contact(b: Beat, now: number) {
+    const i = this.intent;
     const fresh =
-      this.intent?.active && now - this.intent.timestampMs < 180 ? this.intent : undefined;
+      i && now >= i.timestampMs && now - i.timestampMs < 180 && matchesMotion(b, i, this.lane);
     const target = targets[b.kind];
-    let ok = false;
+    let ok = false,
+      assisted = false,
+      auto = false;
     if (target !== undefined) {
-      if (
-        this.lane !== target &&
-        fresh?.shiftingLaneDir &&
-        target - this.lane === fresh.shiftingLaneDir
-      ) {
-        this.lane = target;
-        this.stats.steps++;
+      // A low rail can be vaulted without changing lanes. Never turn a
+      // rising signal into a free sidestep, or credit both on the same gate.
+      if (this.lane !== target && this.flight?.beat !== b && fresh) {
+        if (b.low && i?.isRisingForJump) {
+          this.launch(b, b.side);
+        } else {
+          this.lane = target;
+          this.stats.steps++;
+        }
+        assisted = true;
       }
-      ok = this.lane === target;
+      ok = this.lane === target || (!!b.low && this.flight?.beat === b);
+      if (ok || this.lane !== 0) this.alignNextGate();
     } else if (b.kind === 'slide') {
-      if (!this.duck && fresh?.isDroppingForDuck && !this.flight) {
+      if (!this.duck && fresh && !this.flight) {
         this.duckUntil = this.t + 0.55;
         this.stats.slides++;
+        assisted = true;
       }
       ok = this.duck;
-    } else if (b.kind === 'vault') {
-      if (!this.flight && fresh?.isRisingForJump) this.launch(undefined, 1);
-      ok = this.flight?.kind === 'jump' && this.phase < 0.89;
+    } else if (b.kind === 'punch') {
+      if (this.strike?.beat !== b && (this.assisted || fresh)) {
+        auto = this.assisted;
+        assisted = !auto;
+        this.smash(b, i?.punchHand === 'left' ? -1 : 1, auto);
+      }
+      ok = this.strike?.beat === b;
     } else {
-      const canAssist =
-        b.kind === 'jump' ? fresh?.isRisingForJump : this.assisted || fresh?.handsOverhead;
-      if (this.flight?.beat !== b && canAssist)
-        this.launch(b, b.side, this.assisted && b.kind === 'swing');
+      if (this.flight?.beat !== b) {
+        auto = this.assisted && b.kind === 'swing';
+        assisted = !auto && !!fresh;
+        if (auto || assisted) this.launch(b, b.side, auto);
+      }
       ok = this.flight?.beat === b;
-      if (!ok) this.launch(b, b.side, true);
+      if (!ok && b.width) this.launch(b, b.side, true);
     }
+    if (assisted) this.timing.accept(b, this.t);
+    this.timing.finish(
+      b,
+      this.t,
+      !ok ? 'miss' : auto ? 'auto' : assisted ? 'motion-assist' : 'clear',
+    );
     if (ok) {
       this.cleared++;
       this.streak++;
@@ -229,7 +296,13 @@ export class Run {
     this.t = Math.min(this.duration, this.t + dt);
     this.extend();
     this.x = this.physics.approach(this.x, this.lane * 2.55, dt);
-    if (this.flight && this.t >= this.flight.end) this.flight = undefined;
+    if (this.flight && this.t >= this.flight.end) {
+      this.flight = undefined;
+      const pending = this.buffered;
+      this.buffered = undefined;
+      if (pending && pending.beat === this.next && this.t <= pending.beat.at)
+        this.action(pending.event);
+    }
     const f = this.flight;
     this.y = f
       ? f.kind === 'jump'
@@ -238,7 +311,10 @@ export class Run {
           Math.sin(Math.PI * this.phase) * 0.8
       : 0;
     if (this.next && this.next.at <= this.t) this.contact(this.beats[this.index++], now);
-    this.stage = Math.floor((Math.min(this.duration - 0.01, this.t) % 360) / 60);
+    const district = Math.floor(Math.min(this.t, this.duration - 0.01) / this.districtSeconds);
+    this.stage = this.cardio
+      ? Math.min(district, stageNames.length - 1)
+      : district % stageNames.length;
     if (!this.over && this.t >= this.duration) {
       this.over = this.victory = true;
       this.onSound('win');

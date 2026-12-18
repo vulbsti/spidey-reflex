@@ -1,78 +1,16 @@
 import * as T from 'three';
 import { City, box, facadesReady, glow, mesh, shimmer } from './city';
 import { characters, type Figure } from './hero';
-import { Run, speed, targets, type Beat } from './run';
+import { Run, speed, targets } from './run';
+import { threat } from './threats';
 import { Goblin, Octopus } from './villains';
 import { random, paint } from './paint';
 
 const ink = 0x111029,
   magenta = 0xff287e,
   blue = 0x4aeaff;
-const shell = new T.OctahedronGeometry(1, 0),
-  joint = new T.IcosahedronGeometry(1, 1);
+const shell = new T.OctahedronGeometry(1, 0);
 const clamp = (v: number) => Math.min(1, Math.max(0, v));
-function drone() {
-  const g = new T.Group();
-  mesh(g, shell, 0x37224d, 0, 0, 0, 1, 0.62, 1.2);
-  mesh(g, joint, ink, 0, 0, 0.42, 0.52, 0.52, 0.62);
-  mesh(g, joint, magenta, 0, 0, 0.95, 0.33, 0.21, 0.18);
-  glow(g, magenta, 0, 0, 1.15, 2.6);
-  for (const k of [-1, 1]) {
-    const wing = new T.Group();
-    g.add(wing);
-    wing.rotation.z = k * 0.31;
-    mesh(wing, shell, 0x70336f, k * 1, 0, -0.28, 1.23, 0.29, 0.78);
-    mesh(wing, shell, ink, k * 1.55, 0.07, 0, 0.85, 0.21, 0.62);
-    box(wing, magenta, k * 1.17, 0.03, 0.43, 1.7, 0.075, 0.085);
-    mesh(wing, shell, magenta, k * 2.06, 0.1, 0.36, 0.085, 0.098, 0.65);
-  }
-  return g;
-}
-function threat() {
-  const g = new T.Group();
-  const swarm = [drone(), drone()];
-  g.add(...swarm);
-  function update(b: Beat, r: Run, goblin: Goblin, ock: Octopus) {
-    const z = (r.t - b.at) * speed;
-    const safe = targets[b.kind];
-
-    g.position.z = z;
-    if (safe !== undefined) {
-      const blocked = [-1, 0, 1].filter((l) => l !== safe);
-      swarm.forEach((d, i) => {
-        const attack = i === 0 && z > -46 && z < 4 && !goblin.root.visible;
-        d.visible = !attack;
-        if (attack) {
-          const o = goblin.root;
-          o.visible = true;
-          const approach = clamp((-z - 9) / 37);
-          o.position.set(blocked[i] * 2.55, 0.74 + approach * 6 + 0.12 * Math.sin(r.t * 4), z);
-          o.scale.setScalar(0.75);
-          o.rotation.set(0.04, Math.PI, -0.16 * Math.sin(r.t * 3));
-          goblin.pose(r.t);
-        }
-        d.position.set(
-          blocked[i] * 2.55,
-          1.24 + Math.sin(r.t * 5 + i) * 0.14 + Math.max(0, -z - 14) * 0.12,
-          0,
-        );
-        d.rotation.z = 0.14 * Math.sin(r.t * 4 + i);
-        d.scale.setScalar(0.63);
-      });
-    } else {
-      for (const d of swarm) d.visible = false;
-      if (z > -48 && z < 5 && !ock.root.visible) {
-        const o = ock.root;
-        o.visible = true;
-        o.position.set(-b.side * 5.9, 2.15 + 0.2 * Math.sin(3 * r.t), z - 0.65);
-        o.rotation.set(0, Math.PI + b.side * 0.71, 0);
-        o.scale.setScalar(1.48);
-        ock.pose(r.t, { side: b.side, height: b.kind === 'slide' ? 1.58 : 0.54, z });
-      }
-    }
-  }
-  return { g, update };
-}
 function rift() {
   const g = new T.Group();
   const rnd = random(8);
@@ -306,6 +244,7 @@ export class Scene {
       doc = this.octopus.root;
     boss.visible = doc.visible = false;
     let used = 0;
+    let gateVisible = false;
     for (const b of r.beats) {
       if (
         opening ||
@@ -316,12 +255,17 @@ export class Scene {
         used >= this.threats.length
       )
         continue;
+      // The next opening depends on whether the player jumped the current rail.
+      if (b.at > r.t && targets[b.kind] !== undefined) {
+        if (gateVisible) continue;
+        gateVisible = true;
+      }
       const item = this.threats[used++];
       item.g.visible = !opening && !win;
       item.update(b, r, this.goblin, this.octopus);
     }
     for (const q of this.threats.slice(used)) q.g.visible = false;
-    this.portal.visible = !win && (opening || r.mode !== 'Workout');
+    this.portal.visible = !win && (opening || r.cardio || r.mode === 'Endless');
     this.portal.position.set(opening ? -4 : 10 * Math.cos(t * 0.062), 29, opening ? -64 : -96);
     this.portal.scale.setScalar(
       opening
@@ -405,12 +349,20 @@ export class Scene {
       const side = x > 0 ? -1 : 1;
       this.web(this.supportWeb, partner.grip(side), new T.Vector3(side * 14, 23, -14));
     }
+    // Track from just over the shoulder so the runner doesn't obscure the target.
+    let shoulder = 0;
+    for (const b of r.beats) {
+      if (b.at > r.t + 1.7) break;
+      if (b.kind !== 'punch' || b.at < r.t - 0.45) continue;
+      const eta = b.at - r.t;
+      shoulder = Math.max(shoulder, clamp((1.7 - eta) / 0.88) * clamp((eta + 0.45) / 0.6));
+    }
     const impact = Math.max(0, 1 - (r.t - r.miss) * 3);
     const camera = this.cam;
     const portrait = Math.max(0, 1 - this.cam.aspect);
     camera.fov = 59 + f * 13 + portrait * 36;
     camera.position.set(
-      x * 0.67 + arc * 0.52 + impact * 0.14 * Math.sin(t * 80),
+      x * 0.67 + shoulder * 1.65 + arc * 0.52 + impact * 0.14 * Math.sin(t * 80),
       2.78 + r.y * (swing ? 0.82 : 0.6) + impact * 0.14 * Math.cos(t * 50),
       4.55 + f * 2.2 + portrait * 2.8,
     );

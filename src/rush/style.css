@@ -202,6 +202,9 @@ dialog,
   border: 1px solid #55649e;
   border-top: 4px solid var(--ice);
 }
+#manual {
+  padding-block: clamp(18px, 3vh, 36px);
+}
 dialog::backdrop,
 #panel {
   background: #0708219c;
@@ -482,5 +485,107 @@ input {
   #heroes button {
     font-size: 13px;
     padding: 9px;
+  }
+}
+
+#cue.in-lane {
+  background: var(--ice);
+  color: var(--ink);
+  border-color: var(--ink);
+  text-shadow: none;
+}
+#cue.rail:not(.now):not(.in-lane) {
+  border-color: #ffae24;
+}
+#cue.rail:not(.now) small {
+  color: #ffcc56;
+}
+#cue.punch:not(.now) {
+  border-color: var(--ice);
+  box-shadow: -5px 5px #ea235a;
+}
+#cue small {
+  display: block;
+  text-align: center;
+  font:
+    800 15px/1.2 system-ui,
+    sans-serif;
+  letter-spacing: 0.05em;
+}
+#cue small:not(:empty) {
+  margin-top: 4px;
+}
+#cue.smash {
+  color: var(--ink);
+  text-shadow: none;
+  transform: translateX(-50%) skew(-9deg) rotate(-5deg);
+  background: var(--ice);
+  border-color: var(--ink);
+  box-shadow: -5px 5px #ea235a;
+}
+#timing {
+  padding: 0;
+  margin: 0 0 20px;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  background: transparent;
+  color: var(--ice);
+  border: none;
+  transform: none;
+  font:
+    700 12px system-ui,
+    sans-serif;
+}
+
+#workout select {
+  padding: 10px 12px;
+}
+@media (max-height: 540px) {
+  #home {
+    padding-block: 14px;
+  }
+  #home h1 {
+    font-size: 50px;
+  }
+  #home .pitch {
+    font-size: 14px;
+  }
+  #home button,
+  #workout select {
+    padding: 8px 12px;
+  }
+  #home .links button {
+    padding: 0;
+  }
+  #modes {
+    margin-top: 9px;
+  }
+  #detail {
+    margin: 8px 0 15px;
+  }
+  #workout select {
+    margin: -4px 0 10px;
+  }
+  #status {
+    margin: 9px 0;
+  }
+  #cue {
+    top: 25%;
+  }
+}
+@media (max-width: 500px) {
+  #workout select {
+    font-size: 10px;
+    padding: 10px 5px;
+  }
+  #home {
+    justify-content: safe flex-end;
+  }
+  #detail,
+  #status {
+    font-size: 11px;
+  }
+  #cue {
+    top: max(25%, 130px);
   }
 }

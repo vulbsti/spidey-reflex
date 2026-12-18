@@ -58,6 +58,12 @@ function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
 }
 
+// A wrist moving back to guard can be faster than the jab. Only credit a
+// backward-moving hook when the cross-body component dominates retraction.
+function strikeSpeed(speed3D: number, forward: number): number {
+  return forward < -Math.SQRT1_2 * speed3D ? 0 : speed3D;
+}
+
 export class GestureEngine {
   private profile: CalibrationProfile = { ...DEFAULT_PROFILE };
   private sensitivity = 1.0;
@@ -658,7 +664,7 @@ export class GestureEngine {
 
         // 2) Boxing hook / cross snap (fast 3D wrist snap relative to shoulder in front of chest/face)
         const hookSnap =
-          relSpeed3D > 1.35 * invSens &&
+          strikeSpeed(relSpeed3D, forwardVel) > 1.35 * invSens &&
           (forwardM > 0.17 * invSens || reachM > 0.42 * invSens) &&
           elbowDeg > 82;
 
@@ -1067,7 +1073,7 @@ export class GestureEngine {
       this.lastLeftElbowDeg > 82 &&
       ((this.lastLeftForwardM > 0.2 * invSens &&
         this.leftForwardVel > 0.38 * invSens) ||
-        (this.leftRelSpeed3D > 1.15 * invSens &&
+        (strikeSpeed(this.leftRelSpeed3D, this.leftForwardVel) > 1.15 * invSens &&
           this.lastLeftForwardM > 0.16 * invSens));
     const rightPunching =
       active &&
@@ -1077,12 +1083,12 @@ export class GestureEngine {
       this.lastRightElbowDeg > 82 &&
       ((this.lastRightForwardM > 0.2 * invSens &&
         this.rightForwardVel > 0.38 * invSens) ||
-        (this.rightRelSpeed3D > 1.15 * invSens &&
+        (strikeSpeed(this.rightRelSpeed3D, this.rightForwardVel) > 1.15 * invSens &&
           this.lastRightForwardM > 0.16 * invSens));
 
     const isPunchingForward = leftPunching || rightPunching;
     const punchHand: 'left' | 'right' | null = isPunchingForward
-      ? this.leftRelSpeed3D >= this.rightRelSpeed3D && leftPunching
+      ? leftPunching && (!rightPunching || this.leftRelSpeed3D >= this.rightRelSpeed3D)
         ? 'left'
         : 'right'
       : null;
@@ -1092,7 +1098,8 @@ export class GestureEngine {
       (this.handsOverheadNow || nowMs - this.lastOverheadAtMs < 240);
 
     return {
-      timestampMs: nowMs,
+      // A frame with no pose must not refresh the preceding motion.
+      timestampMs: this.lastDetectedAtMs,
       active,
       vx: this.vx,
       vy: this.vy,

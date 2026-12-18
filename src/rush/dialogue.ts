@@ -1,6 +1,8 @@
-import type { Beat, Challenge, Line, Run } from './run';
+import type { Beat, Line, Run } from './run';
 
 const mistakes = {
+  rail: [['mSave'], ['gSave']],
+  punch: [['mGlider2', 'mSave'], ['gSave']],
   glider: [
     ['mGlider', 'mGlider2', 'mSave'],
     ['gGlider', 'gGlider2', 'gSave'],
@@ -21,8 +23,9 @@ const mistakes = {
 const taunts = { glider: ['gob2', 'gob3', 'gob1'], arm: ['ock1', 'ock2', 'ock3'] } as const;
 const chapters = [null, 'crane', 'canyon', 'train', 'broadway', 'tower'] as const;
 
-function source(kind: Challenge) {
-  if (kind === 'jump' || kind === 'swing') return kind;
+function source({ kind, low }: Beat) {
+  if (low) return 'rail';
+  if (kind === 'jump' || kind === 'swing' || kind === 'punch') return kind;
   return kind === 'slide' || kind === 'vault' ? 'arm' : 'glider';
 }
 
@@ -53,7 +56,7 @@ export class Dialogue {
     this.pending = undefined;
     if (r.t - this.lastHit < 4 && !r.over) return;
     this.lastHit = r.t;
-    const cause = source(b.kind);
+    const cause = source(b);
     const id = this.pick(cause + r.hero, mistakes[cause][r.hero]);
     if (r.over) {
       // The finish screen owns playback after the chase mix stops.
@@ -63,6 +66,7 @@ export class Dialogue {
     } else this.speak(r, id);
   }
   clear(r: Run, b: Beat) {
+    if (b.combo && b.combo.hit < b.combo.size) return;
     if (r.duration - r.t < 6 || this.pending || r.t < this.nextCelebration || r.t - this.last < 6)
       return;
     if (r.streak >= 8 && r.streak % 8 === 0) {
@@ -76,7 +80,7 @@ export class Dialogue {
     if (r.over) return;
     if (r.t - this.last > 3.2) r.line = undefined;
     if (this.pending && r.t >= this.pending.at) this.speak(r, this.pending.id);
-    if (r.mode === 'Story' && r.stage > this.chapter && r.t - this.last > 3.3) {
+    if (r.cardio && r.stage > this.chapter && r.t - this.last > 3.3) {
       const id = chapters[r.stage];
       this.chapter = r.stage;
       if (id) this.speak(r, id);
@@ -91,8 +95,12 @@ export class Dialogue {
       return;
     const eta = r.next.at - r.t;
     if (eta > 2.4 || eta < 1.85) return;
-    const enemy = source(r.next.kind);
+    const enemy = source(r.next);
     if (enemy !== 'arm' && enemy !== 'glider') return;
+    // A shuffled route can offer many more arms than riders. Give each
+    // villain a first turn before letting either repeat.
+    const other = enemy === 'arm' ? 'glider' : 'arm';
+    if (this.turns.has(enemy) && !this.turns.has(other)) return;
     const line = this.pick(enemy, taunts[enemy]);
     const reply =
       line === 'ock1'

@@ -12,9 +12,7 @@
     <section id="home">
       <div class="stamp">SPIDER-MAN &nbsp; / &nbsp; A FAN TRIBUTE</div>
       <h1>BLACK<span>OUT</span></h1>
-      <p class="pitch">
-        Reach Oscorp Tower. Shut down the rift.<br />Keep the hospital lights on.
-      </p>
+      <p class="pitch">Reach Oscorp Tower. Shut down the rift.<br />Keep the hospital lights on.</p>
       <div class="row" id="heroes">
         <button data-hero="0" aria-pressed="true">Miles Morales</button
         ><button data-hero="1" aria-pressed="false">Gwen Stacy</button>
@@ -23,15 +21,20 @@
         <button aria-pressed="true">Story</button><button aria-pressed="false">Endless</button
         ><button aria-pressed="false">Workout</button>
       </div>
-      <p id="detail">6 MIN &nbsp; • &nbsp; 6 DISTRICTS &nbsp; • &nbsp; 3 LIVES</p>
-      <select id="minutes" hidden aria-label="Workout length">
-        <option value="10">10 minutes</option>
-        <option value="20">20 minutes</option>
-        <option value="30">30 minutes</option>
-      </select>
+      <p id="detail">6 MIN &nbsp; • &nbsp; CARDIO &nbsp; • &nbsp; 3 LIVES</p>
+      <div class="row" id="workout" hidden>
+        <select id="minutes" aria-label="Workout length">
+          <option value="10">10 minutes</option>
+          <option value="20">20 minutes</option>
+          <option value="30">30 minutes</option>
+        </select>
+        <select id="pace" aria-label="Workout intensity">
+          <option value="Cardio">Cardio</option>
+          <option value="Steady">Steady · fewer jumps</option>
+        </select>
+      </div>
       <div class="row start">
-        <button class="primary" id="cam">Start with webcam</button
-        ><button id="kb">Keyboard</button>
+        <button class="primary" id="cam">Start with webcam</button><button id="kb">Keyboard</button>
       </div>
       <p id="status" role="status">Preparing the skyline…</p>
       <div class="links">
@@ -42,13 +45,18 @@
     <dialog id="manual">
       <div class="stamp">Field guide</div>
       <h2>Five moves</h2>
-      <p>
-        Stand where the camera can see your torso and overhead reach. Leave room to step to either
-        side. Return to center for the middle opening.
-      </p>
+      <p>Keep your torso and raised hands in view. Leave room to step left and right.</p>
       <dl>
         <dt>Step left / right</dt>
-        <dd>A / D or ← / → &nbsp; · &nbsp; Evade Goblin</dd>
+        <dd>
+          A / D or ← / → &nbsp; · &nbsp; Follow the cyan arrow. You can jump over amber rails. If
+          Goblin is riding, dodge only.
+        </dd>
+        <dt>Punch with either hand</dt>
+        <dd>
+          F &nbsp; · &nbsp; Punch once per glowing ring. Story and Cardio send sets of 2–8 drones.
+          Pull your fist back between hits.
+        </dd>
         <dt>Jump</dt>
         <dd>Space or ↑ &nbsp; · &nbsp; Leap a gap or low arm</dd>
         <dt>Duck</dt>
@@ -57,8 +65,8 @@
         <dd>E &nbsp; · &nbsp; Swing over the long drop</dd>
       </dl>
       <p>
-        Follow the countdown under each cue. Move when it turns yellow. Eight clean clears restore
-        one heart. Press Q to switch heroes or P to pause.
+        Move when the cue turns yellow. Eight clean clears restore a heart. Press Q to switch heroes
+        or P to pause.
       </p>
       <button class="primary" id="close">Got it</button>
     </dialog>
@@ -80,7 +88,7 @@
       </div>
       <div id="progress"><div></div></div>
       <div id="cue" hidden>
-        <strong></strong>
+        <strong></strong><small></small>
         <div><i></i></div>
       </div>
       <div id="controlsHint"></div>
@@ -97,6 +105,7 @@
         <h2 id="heading"></h2>
         <p id="message"></p>
         <div id="stats"></div>
+        <button id="timing" hidden>Save timing report</button>
         <div id="settings" hidden>
           <label
             >Sensitivity
