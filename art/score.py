@@ -1,17 +1,19 @@
 """Make the small game files from the owner's Neightwatcher WAV stems.
 
-From the project root, with NumPy and FFmpeg installed, run
+From the project root, with NumPy, FFmpeg and Rubber Band 3 installed, run
 python3 art/score.py "/path/to/Neightwatcher Stems"
 """
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import wave
 
 import numpy as np
 
 source = Path(sys.argv[1])
 output = Path('src/rush/music')
+tempo = 104  # Keep in sync with chaseBpm in src/rush/music.ts.
 rate = 48000
 frames = 100 * rate
 # The kick gradually accelerates. Follow the same downbeats for both
@@ -48,10 +50,49 @@ def loop(mix):
     return aligned
 
 
-def encode(name, signal):
+def mid_side(pairs):
+    # Work on the center and sides separately so the kick stays centered.
+    out = np.empty_like(pairs)
+    out[:, ::2] = (pairs[:, ::2] + pairs[:, 1::2]) * .5
+    out[:, 1::2] = (pairs[:, ::2] - pairs[:, 1::2]) * .5
+    return out
+
+
+def chase(rhythm, theme):
+    # Keep all four channels on ONE time map. Two independent stretches can
+    # place drum attacks and guitar pickups on slightly different frames.
+    pad = 5 * rate  # two extra bars from each end, removed after stretching
+    pairs = np.column_stack((loop(rhythm), loop(theme)))
+    padded = np.pad(pairs, ((pad, pad), (0, 0)), mode='wrap')
+    signal = mid_side(padded * .6)
+    with tempfile.TemporaryDirectory() as tmp:
+        src, dst = (Path(tmp) / f'{name}.wav' for name in ('input', 'output'))
+        subprocess.run(['ffmpeg', '-loglevel', 'error', '-f', 'f32le', '-ar', str(rate),
+                        '-ac', '4', '-i', '-', '-c:a', 'pcm_f32le', src],
+                       input=signal.astype('<f4').tobytes(), check=True)
+        subprocess.run(['rubberband', '-q', '-3', '-T', f'96:{tempo}', src, dst], check=True)
+        data = subprocess.check_output(['ffmpeg', '-loglevel', 'error', '-i', dst,
+                                        '-f', 'f32le', '-'])
+    stretched = np.frombuffer(data, '<f4').reshape(-1, 4)
+    if abs(len(stretched) - round(len(signal) * 96 / tempo)) > 1:
+        raise ValueError('Unexpected stretch length. Check the Rubber Band version.')
+    # Invert M/S and restore the headroom reserved before stretching.
+    stereo = mid_side(stretched) / .3
+    start, length = round(pad * 96 / tempo), round(frames * 96 / tempo)
+    section = stereo[start:start + length].copy()
+    # Match the final samples to the actual pickup before the first kick.
+    count = round(.04 * rate)
+    fade = np.linspace(0, 1, count, dtype=np.float32)[:, None]
+    section[-count:] += (stereo[start - count:start] - section[-count:]) * fade
+    if not np.all(np.isfinite(section)) or np.max(np.abs(section)) >= 1:
+        raise ValueError('Invalid or clipping music layer')
+    return section[:, :2], section[:, 2:]
+
+
+def encode(name, signal, bitrate='96k'):
     print(name, len(signal) / rate, 'seconds, peak', np.max(np.abs(signal)))
     subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-f', 'f32le', '-ar', str(rate),
-                    '-ac', '2', '-i', '-', '-c:a', 'libopus', '-b:a', '96k', '-vbr', 'on',
+                    '-ac', '2', '-i', '-', '-c:a', 'libopus', '-b:a', bitrate, '-vbr', 'on',
                     '-application', 'audio', output / f'{name}.ogg'],
                    input=signal.astype('<f4').tobytes(), check=True)
 
@@ -63,9 +104,13 @@ def cue(mix, start, duration):
     return section * (.78 / np.max(np.abs(section)))
 
 
-rhythm = group([1, 2, 5])  # drums, bass and percussion
-theme = group([3, 4, 6, 7, 8])  # leave the vocal range open for dialogue
+# Keep the intro and ending at their original pitch, speed and dialogue levels.
+rhythm = group([1, 2, 5])
+theme = group([3, 4, 6, 7, 8])
 encode('intro', cue(theme + rhythm, 4.115, 16))
 encode('victory', cue(theme + rhythm, 124.61, 6.75))
-encode('rhythm', loop(rhythm))
-encode('theme', loop(theme))
+
+# Give the bass its own lift without EQ on the voices or effects.
+rhythm, theme = chase(group([1, 5]) * 1.06 + group([2]) * 1.33, theme)
+encode('rhythm', rhythm, '128k')
+encode('theme', theme, '128k')

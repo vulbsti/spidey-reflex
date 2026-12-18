@@ -4,12 +4,14 @@ export type Mode = 'Story' | 'Endless' | 'Workout';
 export type Pace = 'Cardio' | 'Steady';
 export type Challenge =
   'left' | 'right' | 'center' | 'slide' | 'jump' | 'swing' | 'vault' | 'punch';
+const setSizes = [2, 3, 4, 5, 6, 7, 8] as const;
+type SetSize = (typeof setSizes)[number];
 export type Beat = {
   at: number;
   kind: Challenge;
   width: number;
   side: number;
-  combo?: { hit: number; size: 2 | 3 };
+  combo?: { hit: number; size: SetSize };
   low?: boolean;
 };
 
@@ -17,6 +19,7 @@ export const targets: Partial<Record<Challenge, Lane>> = { left: -1, center: 0, 
 export const isJump = (kind: Challenge) => kind === 'jump' || kind === 'vault';
 export const canJump = (b: Beat) => isJump(b.kind) || !!b.low;
 export const preview = 1.85;
+export const finaleSeconds = 60;
 const pulseSec = 60 / 96;
 export const finishMargin = 3 * pulseSec;
 const verticalLead = 0.9;
@@ -47,8 +50,8 @@ const kinds: Record<string, Challenge> = {
   P: 'punch',
 };
 
-// Story, Endless and Steady use four beats per slot. A dash leaves a slot open.
-const story = [
+// Endless and Steady use four beats per slot. A dash leaves a slot open.
+const endless = [
   'LCJPVDS-JPV-',
   'rCJVPDS-JPV-', // Midtown
   'VDrCPJVS-DJP',
@@ -64,13 +67,25 @@ const story = [
 ];
 const steady = ['l-C-JP-S-DP-', 'P-J-R-C-S-V-', 'V-D-S-LPC-J-'];
 
-// Cardio uses 48 beats per 30 seconds at 96 BPM. Most moves take three beats.
-// A dot adds one beat for recovery. A swing needs eight. Each half-minute
-// contains one boxing set (X = two hits, T = three) with two beats per jab
-// and at least three beats from the last hit to the next move.
-const work = ['JVDXJD.rCVDSJV.', 'VDLJDCXJDSVD.J.', 'JXrVDCJVD.SJD.V', 'JD.VlDCJVDSXJV.'];
-const push = ['RD.JVDCJDTVJD.VD', 'lVD.JDTCJVD.JVJD', 'LJD.VD.CJDX.VJD.VD', 'rJD.XVDCJD.JVD.VJ.'];
-const recovery = ['L.J.DX.V.C.J.DSV.D.', 'X.rJ.D.C.J.DSV.J.D.', 'R.D.XJ.C.DSV.J.V.D.'];
+// This is a movement clock, independent of the soundtrack. Each 30-second
+// row uses 48 pulses. A dot adds recovery time and a swing takes eight pulses.
+// B reserves 24 pulses for a boxing set and its neighboring obstacles.
+const work = ['JVDBDSJ.', 'VDSJBD.V', 'JD.VDBSJ', 'VDBD.SJV'];
+const push = ['D.JVDBD.JD.', 'JD.JD.VBD.J', 'VJD.BD.JVD.', 'D.VBD.JVD.J'];
+const recovery = ['l.J.D.C.V.D.SJ.D.V.D.', 'J.D.R.V.C.D.SV.J.D.V.', 'V.D.r.J.C.D.SV.J.V.D.'];
+
+// X uses two pulses between punches and three to reset. Longer sets replace
+// moves inside the same half-row, so nothing after the set gets squeezed.
+// Cardio opens a low rail after the set. Push puts a rider before the set.
+const boxing: Record<SetSize, [string, string]> = {
+  2: ['X.lVDCJV', 'RVDX.CJV'],
+  3: ['X.lVDCJ.', 'RD.XCVJ.'],
+  4: ['XlVDCJ', 'RDXCVJ'],
+  5: ['X.lVDC', 'RV.DXC'],
+  6: ['X.lDC.', 'R.DXC.'],
+  7: ['XlDC', 'RDXC'],
+  8: ['X.lC', 'RX.C'],
+};
 
 const cardioPulses: Record<string, number> = { '.': 1, S: 8 };
 const intervals = [
@@ -79,26 +94,53 @@ const intervals = [
   { name: 'Recovery', rows: recovery },
 ];
 export const cardioPhase = (n: number) => intervals[n % intervals.length];
+export const usesCardio = (mode: Mode, pace: Pace) =>
+  mode === 'Story' || (mode === 'Workout' && pace === 'Cardio');
 
-function cardioRow(n: number, pick: number) {
-  // Start four beats in. Teach a double, a choice of jump or dodge, then a
-  // mandatory dodge. The first Push introduces the triple.
-  if (n === 0) return 'JDX.lVDCJSJVD';
-  if (n === 1) return push[0];
-  const pool = cardioPhase(n).rows;
-  return pool[Math.min(pool.length - 1, Math.floor(pick * pool.length))];
+// Shuffle each group of seven independently. Use the run seed so that
+// generating one row ahead or replaying the same route gives the same set.
+function shuffle(seed: number, group: number) {
+  const deck = [...setSizes];
+  let state = (Math.floor(seed * 1e7) + group * 0x9e3779b9) >>> 0;
+  for (let i = deck.length - 1; i > 0; i--) {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    const j = Math.floor((state / 0x100000000) * (i + 1));
+    [deck[i], deck[j]] = [deck[j], deck[i]];
+  }
+  return deck;
+}
+
+function setSize(seed: number, index: number) {
+  const group = Math.floor(index / setSizes.length);
+  const deck = shuffle(seed, group);
+  // Don't repeat a length across the boundary between shuffles.
+  if (group && deck[0] === shuffle(seed, group - 1).at(-1)) [deck[0], deck[1]] = [deck[1], deck[0]];
+  return deck[index % deck.length];
+}
+
+function row(n: number, mode: Mode, seed: number, cardio: boolean) {
+  const pick = Math.sin(n * 97 + seed) * 0.5 + 0.5;
+  const choose = (rows: string[]) =>
+    rows[Math.min(rows.length - 1, Math.floor(pick * rows.length))];
+  if (!cardio) {
+    const section =
+      mode === 'Workout' ? steady[n % steady.length] : n < 2 ? endless[n] : choose(endless);
+    return { section, size: 2 as const };
+  }
+
+  const phase = n % intervals.length;
+  // The first run starts four pulses in. Jump, duck, then read the count.
+  const pattern = n === 0 ? 'JDBDSJ' : choose(cardioPhase(n).rows);
+  if (phase === 2) return { section: pattern, size: 2 as const };
+  const size = setSize(seed, Math.floor(n / 3) * 2 + phase);
+  let block = boxing[size][phase];
+  if (n > 0 && Math.sin(n * 43 + seed) < 0) block = block.replace('l', 'r').replace('R', 'L');
+  return { section: pattern.replace('B', block), size };
 }
 
 export function phrase(n: number, mode: Mode, seed: number, pace: Pace = 'Cardio'): Beat[] {
-  const cardio = mode === 'Workout' && pace === 'Cardio';
-  const pick = Math.sin(n * 97 + seed) * 0.5 + 0.5;
-  const section = cardio
-    ? cardioRow(n, pick)
-    : mode === 'Workout'
-      ? steady[n % steady.length]
-      : mode === 'Story' || n < 2
-        ? story[n % story.length]
-        : story[Math.min(story.length - 1, Math.floor(pick * story.length))];
+  const cardio = usesCardio(mode, pace);
+  const { section, size } = row(n, mode, seed, cardio);
 
   const beats: Beat[] = [];
   const start = n * 30 + (!cardio && n === 0 ? 1.5 : 0);
@@ -107,10 +149,9 @@ export function phrase(n: number, mode: Mode, seed: number, pace: Pace = 'Cardio
     const c = section[i];
     const at = start + pulse * pulseSec;
     const side = (i + n) % 2 ? 1 : -1;
-    if (c === 'X' || c === 'T') {
-      // Story pairs straddle their original slot. Cardio starts on the beat.
+    if (c === 'X') {
+      // Endless pairs straddle their original slot. Cardio starts on the beat.
       const first = cardio ? at : at - pulseSec;
-      const size = c === 'X' ? 2 : 3;
       for (let j = 0; j < size; j++) {
         beats.push({
           at: first + j * 2 * pulseSec,

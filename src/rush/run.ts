@@ -1,9 +1,11 @@
 import {
   canJump,
+  finaleSeconds,
   finishMargin,
   phrase,
   preview,
   targets,
+  usesCardio,
   yellow,
   type Beat,
   type Mode,
@@ -62,10 +64,12 @@ export class Run {
   victory = false;
   over = false;
   stage = 0;
+  readonly cardio: boolean;
+  private readonly districtSeconds: number;
   beats: Beat[] = [];
   index = 0;
   nextPhrase = 0;
-  seed = Math.random() * 300;
+  readonly seed = Math.random() * 300;
   stats = { steps: 0, jumps: 0, slides: 0, swings: 0, punches: 0 };
   line?: Line;
   private dialogue: Dialogue;
@@ -82,6 +86,13 @@ export class Run {
   ) {
     this.dialogue = new Dialogue(attempt);
     if (mode === 'Endless') this.duration = Infinity;
+    this.cardio = usesCardio(mode, pace);
+    // Both chases tell the story once. Spread the approach over the timer,
+    // saving the final minute for the tower. Obstacle spacing stays fixed.
+    this.districtSeconds =
+      this.cardio && this.duration > finaleSeconds
+        ? (this.duration - finaleSeconds) / (stageNames.length - 1)
+        : 60;
     this.extend();
   }
   private extend() {
@@ -300,7 +311,10 @@ export class Run {
           Math.sin(Math.PI * this.phase) * 0.8
       : 0;
     if (this.next && this.next.at <= this.t) this.contact(this.beats[this.index++], now);
-    this.stage = Math.floor((Math.min(this.duration - 0.01, this.t) % 360) / 60);
+    const district = Math.floor(Math.min(this.t, this.duration - 0.01) / this.districtSeconds);
+    this.stage = this.cardio
+      ? Math.min(district, stageNames.length - 1)
+      : district % stageNames.length;
     if (!this.over && this.t >= this.duration) {
       this.over = this.victory = true;
       this.onSound('win');

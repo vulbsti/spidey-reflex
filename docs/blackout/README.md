@@ -13,12 +13,12 @@ The following views use the game renderer with scripted inputs and the HUD hidde
 
 ## Playing
 
-Run `npm ci` and `npm run dev`, then open the printed localhost URL. The webcam requires localhost or HTTPS. Choose Miles Morales or Gwen Stacy. Select Story with Intro on to see the opening. Stay centered for calibration, with room for the camera to see an overhead reach. Forward travel is automatic. Use the yellow part of each cue to time a move.
+Run `npm ci` and `npm run dev`, then open the printed localhost URL. The webcam requires localhost or HTTPS. Choose Miles Morales or Gwen Stacy. Story and Workout → Cardio start with the opening by default. Skip it with Enter, Space or Esc, or choose Intro off. The clock starts when you take control. Stay centered for calibration, with room for the camera to see an overhead reach. Forward travel is automatic. Use the yellow part of each cue to time a move.
 
 | Motion | Keyboard | In the chase |
 |---|---|---|
 | Step to a side, return to the middle | A / D or arrows, one position per press | Step toward the cyan arrow and hold that lane until you pass. Amber rails also allow a jump. Red beams with a rider require a dodge |
-| Punch with either hand | F | Punch once per glowing ring. In Cardio, the number shows the current hit and the size of the set, such as **Punch 2/3**. Pull back between punches |
+| Punch with either hand | F | Punch once per glowing ring. In Story and Cardio, the number shows the current hit and the size of the set, such as **Punch 2/3**. Pull back between punches |
 | Jump | Space / W / ↑ | Clear a gap, a low tentacle or an amber rail |
 | Duck | S / ↓ | Slide under a high tentacle |
 | Reach up with either hand | E | Catch a line for a long swing. Relax the arm after launch |
@@ -27,23 +27,23 @@ Use Q to switch heroes, P / Esc to pause, C to recalibrate and M for mute. Eight
 
 ### Pace
 
-**Story** has 128 encounters in six minutes. The opening minute keeps the original 20 contact times and uses eight jumps, four punches, four lane obstacles, two ducks and two swings. Across the mission there are 45 required jumps, 32 punches, 24 lane obstacles, 13 ducks and 14 swings. Glass Canyon gives you longer stretches in the air. The first pair of drones arrives on the Express at 3:14.375 and 3:15.625. A second jab needs a fresh motion, with either hand.
+**Story** and **Workout → Cardio** use the same opening, obstacle patterns and reaction windows. You travel through all six districts once and reach the tower for the last minute. Story gives you three hearts and six minutes. Workout gives you unlimited lives for 10, 20 or 30 minutes. Scores for these new routes are tracked separately from earlier runs. Earlier scores stay on the device.
 
-**Endless** shuffles the route after the opening minute. **Workout** runs for 10, 20 or 30 minutes with unlimited lives. **Steady** uses lighter sections throughout with fewer jumps and single drones. The original runner and its camera diagnostics remain at `/classic.html`.
+Each cycle has 30 seconds of Cardio, 30 seconds of Push and 30 seconds of active Recovery. Cardio and Push each have a boxing set. Recovery uses jumps, ducks, lane changes and a swing. The game shuffles the seven set lengths from two to eight, uses each once and reshuffles without repeating a length across the boundary. Longer sets take the place of nearby obstacles to keep time for the next move.
 
-**Workout → Cardio** cycles through 30 seconds of Cardio, 30 seconds of Push and 30 seconds of active Recovery. Each half-minute has one set of two or three punches. The first minute has 11 required jumps, eight ducks, four lane obstacles, one swing and five punches. Later sequences vary. In a typical ten-minute session, expect about 109 required jumps, 72 ducks, 40 lane obstacles, 44 punches and 13 swings. Your best score for the new Cardio route is tracked separately. Earlier scores stay on the device.
+A six-minute Story has eight boxing sets and 166–168 encounters in total. A ten-minute Cardio run has 282 encounters, including 70 punches in 14 sets, 40 lane obstacles, 13 swings and about 89 required jumps and 70 ducks.
 
-Most contacts are 1.875 or 2.5 seconds apart. A duck before a jump always leaves 2.5 seconds to stand up. Punches within a set are 1.25 seconds apart, with at least 1.875 seconds to reset after the last hit. A swing leaves five seconds until the next contact. Choosing to jump a rail keeps you in your lane. The next opening adjusts to stay one step away before it comes into view.
+Most contacts are 1.875 or 2.5 seconds apart. A duck before a jump leaves 2.5 seconds to stand up. Punches within a set are 1.25 seconds apart, with at least 1.875 seconds to reset after the last hit. A swing leaves five seconds until the next contact. Choosing to jump a rail keeps you in your lane. The next opening adjusts to stay one step away before it comes into view.
+
+**Endless** shuffles its original route after the opening minute. **Workout → Steady** uses lighter sections with fewer jumps and single drones. The original runner and its camera diagnostics remain at `/classic.html`.
 
 ### Check the timing
 
-In **Workout → Cardio**, the first gap arrives at 2.5 seconds, the high arm at 4.375 and the first two drones at 6.25 and 7.5. For the amber rail at 10 seconds, step left or jump. The rider at 15.625 requires a dodge. If you jumped the rail, step right. If you stepped left, return to center. The first triple arrives at 45.625, 46.875 and 48.125 seconds. Each punch needs a fresh strike. After a miss, the next drone still follows the count.
-
-In **Story** with the intro off, the first jump is at 9 seconds, the first punch at 11.5, the low arm at 14, the duck at 16.5 and the swing at 19. Compare the two jumps at 37.5 and 40 seconds.
+In either chase the first gap arrives at 2.5 seconds, the high arm at 4.375 and the first two drones at 6.25 and 7.5. Watch the counter to see how long the set lasts. An eight-hit opening finishes at 15 seconds. The amber rail then arrives at 17.5 and the rider at 19.375. Jump the rail and dodge right, or step left and return to center. Each punch needs a fresh strike. After a miss, the next drone still follows the count.
 
 These times mark contact. **Move when the cue turns yellow**, 900 ms before a gap, low arm or duck, 750 ms before a punch, 1,150 ms before a lane obstacle (including a rail jump) and 1,250 ms before a swing. A jump up to 100 ms before yellow still counts. A takeoff during the last 140 ms of an earlier landing can be queued for the next obstacle.
 
-Pause after a few encounters or finish a run, then choose **Save timing report**. The JSON stays on your device and contains the last 1,024 judged encounters. It has no video or pose coordinates.
+Pause after a few encounters or finish a run, then choose **Save timing report**. The JSON stays on your device and includes the route seed and up to the last 1,024 judged encounters. It has no video or pose coordinates.
 
 | Field | How to read it |
 |---|---|
@@ -66,7 +66,7 @@ Run `npm test` and `npm run build`. The tests replay Story and both Cardio rail 
 
 ## Audio
 
-**Neightwatcher** supplies the opening, chase and victory. The drums and bass drop back during a swing and return when you land. In the final minute, the track cuts to a guitar break and builds to the last drum fill. Gameplay runs on its own clock so a player can still clear every obstacle with sound off. See the [music build notes](../../src/rush/music/README.md) for the source arrangement and optional custom cues.
+**Neightwatcher** supplies the opening, chase and victory. The chase runs at 104 BPM with a stronger bass line. The drums and bass drop back during a swing and return when you land. Both layers drop under speech. The last minute of Story and Cardio uses the final 26 bars. Gameplay runs on its own clock so a player can still clear every obstacle with sound off. See the [music build notes](../../src/rush/music/README.md) for the source arrangement and optional custom cues.
 
 [Earlier scripted chase sample](chase-preview.mp3) · This predates the current Miles voice, route and music.
 
@@ -78,7 +78,7 @@ To regenerate a line, run `art/voices.py` from a scratch directory containing a 
 
 These were the original briefs for optional replacement cues. The shipped game uses the stem arrangement above.
 
-Make four separate instrumentals. Start with **Pursuit** to find the hook. Use the same four notes (D, F, A, E) in all four cues. Keep the melody sparse in the center of the mix, where the voices sit. At 96 BPM a bar lasts 2.5 seconds, the spacing between most obstacles. Double-time hats supply the cardio pace. The game runs its own clock so timing a dodge to a drum hit is optional.
+Make four separate instrumentals. Start with **Pursuit** to find the hook. Use the same four notes (D, F, A, E) in all four cues. Keep the melody sparse in the center of the mix, where the voices sit. At the original 96 BPM a bar lasts 2.5 seconds. Double-time hats supply the cardio pace. The game runs its own clock so timing a dodge to a drum hit is optional.
 
 **Pursuit · Both Shoes On**
 
@@ -102,7 +102,7 @@ Treat Suno durations and pitches as targets. Check the actual tempo and cut at b
 
 | File | Target length | Playback |
 |---|---|---|
-| `intro.wav` | 16 seconds | Story opening, stops on skip |
+| `intro.wav` | 16 seconds | Story and Cardio opening, stops on skip |
 | `pursuit.wav` | 60 bars, 150 seconds | Loops twice in Story before the last minute, also loops in Workout and Endless |
-| `oscorp.wav` | 24 bars, 60 seconds | Story only, from 5:00 to the rooftop cutoff. If omitted, a custom Pursuit continues |
+| `oscorp.wav` | 24 bars, 60 seconds | Last minute of Story and Cardio. If omitted, a custom Pursuit continues |
 | `victory.wav` | 2 bars, 5 seconds | Plays once under the closing exchange |

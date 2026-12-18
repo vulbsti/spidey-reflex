@@ -23,13 +23,25 @@ function trace(run: Run, until: number) {
     else if (b.kind === 'slide') run.action({ ...jump, kind: 'duck-start' });
     else if (b.kind === 'swing') run.action({ ...jump, kind: 'swing', hand: 'left' });
     else if (b.kind === 'punch')
-      run.action({ ...jump, kind: 'punch', hand: b.combo?.hit === 2 ? 'right' : 'left' });
+      run.action({
+        ...jump,
+        kind: 'punch',
+        hand: b.combo && b.combo.hit % 2 === 0 ? 'right' : 'left',
+      });
     else run.action(jump);
     advance(run, b.at + 0.02);
     if (b.kind === 'slide') run.action({ ...jump, kind: 'duck-end' });
     if (b.kind === 'swing' && !run.assisted) expect(run.flight?.side).toBe(-1);
   }
 }
+// A short, fixed sequence for isolated timing and dialogue checks. Live Story
+// now shuffles its opening boxing set, while Endless retains these timestamps.
+function drill(attempt = 0) {
+  const r = new Run(physics, 'Story', 360, attempt);
+  r.beats = phrase(0, 'Endless', 0);
+  return r;
+}
+
 describe('C++ movement', () => {
   it('leaves the ground, drops below the deck on long swings and lands at roof height', () => {
     expect(physics.jumpHeight(0.4, 0.8)).toBeGreaterThan(2);
@@ -49,13 +61,16 @@ describe('Blackout chase', () => {
     expect(run.stage).toBe(5);
     expect(run.hits).toBe(0);
     expect(run.cleared).toBe(
-      Array.from({ length: 12 }, (_, i) => phrase(i, 'Story', 0)).flat().length,
+      Array.from({ length: 12 }, (_, i) => phrase(i, 'Story', run.seed)).flat().length,
     );
-    for (const n of Object.values(run.stats)) expect(n).toBeGreaterThan(8);
+    expect(run.stats.steps).toBe(24);
+    expect(run.stats.swings).toBe(8);
+    expect(run.stats.jumps).toBeGreaterThan(45);
+    expect(run.stats.slides).toBeGreaterThan(30);
   });
   it('blocks a jump in place of a swing and lets Turbo CV bridge an arm-only gap', () => {
     for (const assisted of [true, false]) {
-      const r = new Run(physics, 'Story');
+      const r = drill();
       r.assisted = assisted;
       trace(r, 18.6);
       r.action(jump);
@@ -67,7 +82,7 @@ describe('Blackout chase', () => {
   });
   it('never credits stale camera intent', () => {
     for (const age of [40, 300]) {
-      const r = new Run(physics, 'Story');
+      const r = drill();
       advance(r, 3.97);
       r.intent = {
         active: true,
@@ -79,7 +94,7 @@ describe('Blackout chase', () => {
     }
   });
   it('keeps contact and airborne state intact when changing runners', () => {
-    const r = new Run(physics, 'Story');
+    const r = drill();
     trace(r, 19.6);
     const before = r.flight;
     r.switchHero();
@@ -110,12 +125,12 @@ describe('Blackout chase', () => {
 
 describe('chase dialogue', () => {
   it('rotates the quip on the next attempt without changing the obstacle', () => {
-    const r = new Run(physics, 'Story', 360, 1);
+    const r = drill(1);
     advance(r, 4.1);
     expect(r.line).toBe('mGlider2');
   });
   it('reacts to the actual hit with the current hero', () => {
-    const r = new Run(physics, 'Story');
+    const r = drill();
     const played: string[] = [];
     r.onLine = (id) => played.push(id);
     advance(r, 4.1); // glider
@@ -127,8 +142,8 @@ describe('chase dialogue', () => {
     expect(r.line).toBe('gSave');
   });
   it('saves the comeback for a successful vault and leaves space for the response', () => {
-    const clean = new Run(physics, 'Story');
-    const hit = new Run(physics, 'Story');
+    const clean = drill();
+    const hit = drill();
     trace(clean, 15.1);
     trace(hit, 12.1);
     expect(hit.line).toBe('ock1');
@@ -157,19 +172,58 @@ describe('chase dialogue', () => {
 });
 
 describe('Cardio route', () => {
-  const story = Array.from({ length: 12 }, (_, n) => phrase(n, 'Story', 0)).flat();
-  it('plays the rehearsed minute at its original timestamps, then varies the effort', () => {
-    const first = story.filter((b) => b.at < 60);
-    expect(first.map((b) => b.at)).toEqual([
-      4, 6.5, 9, 11.5, 14, 16.5, 19, 24, 26.5, 29, 32.5, 35, 37.5, 40, 42.5, 45, 47.5, 52.5, 55,
-      57.5,
-    ]);
-    expect(first.map((b) => b.kind).join(' ')).toBe(
-      'left center jump punch vault slide swing jump punch vault right center jump vault punch slide swing jump punch vault',
-    );
-    expect(story.filter((b) => isJump(b.kind))).toHaveLength(45);
-    expect(story.filter((b) => b.combo?.hit === 1)).toHaveLength(6);
-    expect(story.find((b) => b.combo)?.at).toBeGreaterThan(180);
+  it('gives Story the same six minutes as Cardio for the same seed', () => {
+    const openings = new Set<number>();
+    for (let seed = 0; seed < 32; seed++) {
+      const story = Array.from({ length: 12 }, (_, n) => phrase(n, 'Story', seed)).flat();
+      const cardio = Array.from({ length: 12 }, (_, n) => phrase(n, 'Workout', seed)).flat();
+      expect(story).toEqual(cardio);
+      expect(story.slice(0, 3).map((b) => [b.kind, b.at])).toEqual([
+        ['jump', 2.5],
+        ['slide', 4.375],
+        ['punch', 6.25],
+      ]);
+      const sets = story.filter((b) => b.combo?.hit === 1).map((b) => b.combo!.size);
+      expect(sets).toHaveLength(8);
+      expect([...sets.slice(0, 7)].sort()).toEqual([2, 3, 4, 5, 6, 7, 8]);
+      expect(sets[7]).not.toBe(sets[6]);
+      openings.add(sets[0]);
+    }
+    expect(openings.size).toBe(7);
+  });
+  it('retains three lives in Story and replenishes them in Workout', () => {
+    for (const mode of ['Story', 'Workout'] as const) {
+      const r = new Run(physics, mode, mode === 'Story' ? 360 : 600);
+      expect(r.hearts).toBe(3);
+      advance(r, 6.3);
+      expect(r.hits).toBe(3);
+      expect(r.hearts).toBe(mode === 'Story' ? 0 : 3);
+      expect(r.over).toBe(mode === 'Story');
+    }
+  });
+  it.each([360, 600, 1200, 1800])(
+    'reaches the tower once in the last minute of a %is chase',
+    (duration) => {
+      const r = new Run(physics, duration === 360 ? 'Story' : 'Workout', duration);
+      const chapters = ['crane', 'canyon', 'train', 'broadway', 'tower'];
+      const heard: string[] = [];
+      r.onLine = (line) => {
+        if (chapters.includes(line)) heard.push(line);
+      };
+      trace(r, duration - 60.1);
+      expect(r.stage).toBe(4);
+      expect(heard).not.toContain('tower');
+      trace(r, duration);
+      expect(r.stage).toBe(5);
+      expect(heard).toEqual(chapters);
+      expect(r.victory).toBe(true);
+    },
+  );
+  it('keeps the relaxed Steady and legacy Endless schedules', () => {
+    const steady = Array.from({ length: 20 }, (_, n) => phrase(n, 'Workout', 4, 'Steady')).flat();
+    expect(steady.some((b) => b.combo)).toBe(false);
+    const opening = phrase(0, 'Endless', 4);
+    expect(opening.map((b) => b.at)).toEqual([4, 6.5, 9, 11.5, 14, 16.5, 19, 24, 26.5, 29]);
   });
   it('leaves recovery time even across shuffled phrase boundaries', () => {
     for (const mode of ['Story', 'Endless', 'Workout'] as const) {
@@ -200,12 +254,13 @@ describe('Cardio route', () => {
     // Exercise every cycle boundary, including the last contact on each timer.
     for (let seed = 0; seed < 16; seed++) {
       const beats = Array.from({ length: 60 }, (_, n) => phrase(n, 'Workout', seed)).flat();
-      const first = beats.filter((b) => b.at < 60);
-      expect(first.filter((b) => isJump(b.kind))).toHaveLength(11);
-      expect(first.filter((b) => b.kind === 'slide')).toHaveLength(8);
-      for (const duration of [600, 1200, 1800]) {
+      for (const duration of [360, 600, 1200, 1800]) {
         const route = beats.filter((b) => b.at < duration);
-        expect(duration - route[route.length - 1].at).toBeLessThanOrEqual(2.5);
+        const margin = duration - route[route.length - 1].at;
+        expect(margin).toBeGreaterThanOrEqual(1.875);
+        expect(margin).toBeLessThanOrEqual(2.5);
+        expect(route.filter((b) => isJump(b.kind)).length).toBeGreaterThan(duration * 0.13);
+        expect(route.filter((b) => b.kind === 'slide').length).toBeGreaterThan(duration * 0.09);
       }
       const normal = new Set<number>();
       const afterDuck = new Set<number>();
@@ -221,7 +276,7 @@ describe('Cardio route', () => {
       expect(afterDuck).toEqual(new Set([2.5]));
     }
   });
-  it('groups every Cardio punch into a double or triple with a reset on both sides', () => {
+  it('fits complete sets of two through eight between neighboring moves', () => {
     for (let seed = 0; seed < 8; seed++) {
       const beats = Array.from({ length: 60 }, (_, n) => phrase(n, 'Workout', seed)).flat();
       const sizes = new Set<number>();
@@ -238,11 +293,13 @@ describe('Cardio route', () => {
           expect(beats[j].at - beats[first].at).toBe((j - first) * 1.25);
         }
       }
-      expect(sizes).toEqual(new Set([2, 3]));
+      expect(sizes).toEqual(new Set([2, 3, 4, 5, 6, 7, 8]));
     }
   });
   it('does not bank a second jab, and can recover on the third after missing the middle', () => {
     const r = new Run(physics, 'Workout', 600);
+    // Use an explicit triple so this still exercises a miss on a real middle hit.
+    r.beats = phrase(0, 'Workout', 11);
     const set = r.beats.filter((b) => b.combo?.size === 3);
     expect(set).toHaveLength(3);
     trace(r, set[0].at - 1);
@@ -355,7 +412,6 @@ describe('Contact windows', () => {
   });
   it('preserves one-step openings and their times as the player mixes jumps and dodges', () => {
     const r = new Run(physics, 'Workout', 600);
-    r.seed = 17;
     let rails = 0;
     while (!r.over && r.next) {
       const b = r.next;
@@ -375,7 +431,7 @@ describe('Contact windows', () => {
     expect(rails).toBeGreaterThan(5);
     expect(r.hits).toBe(0);
     expect(r.timing.entries.map((b) => b.targetSec)).toEqual(
-      Array.from({ length: 20 }, (_, n) => phrase(n, 'Workout', 17))
+      Array.from({ length: 20 }, (_, n) => phrase(n, 'Workout', r.seed))
         .flat()
         .map((b) => b.at),
     );
@@ -453,7 +509,7 @@ describe('Contact windows', () => {
 
 describe('Local timing report', () => {
   it('keeps input time distinct from motion, acceptance and contact', () => {
-    const r = new Run(physics, 'Story');
+    const r = drill();
     const b = r.next;
     r.timing.cue(b, 2.2, false);
     r.timing.cue(b, 2.85, true);

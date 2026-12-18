@@ -265,7 +265,7 @@ export class Scene {
       item.update(b, r, this.goblin, this.octopus);
     }
     for (const q of this.threats.slice(used)) q.g.visible = false;
-    this.portal.visible = !win && (opening || r.mode !== 'Workout');
+    this.portal.visible = !win && (opening || r.cardio || r.mode === 'Endless');
     this.portal.position.set(opening ? -4 : 10 * Math.cos(t * 0.062), 29, opening ? -64 : -96);
     this.portal.scale.setScalar(
       opening

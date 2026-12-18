@@ -66,6 +66,7 @@ export class Dialogue {
     } else this.speak(r, id);
   }
   clear(r: Run, b: Beat) {
+    if (b.combo && b.combo.hit < b.combo.size) return;
     if (r.duration - r.t < 6 || this.pending || r.t < this.nextCelebration || r.t - this.last < 6)
       return;
     if (r.streak >= 8 && r.streak % 8 === 0) {
@@ -79,7 +80,7 @@ export class Dialogue {
     if (r.over) return;
     if (r.t - this.last > 3.2) r.line = undefined;
     if (this.pending && r.t >= this.pending.at) this.speak(r, this.pending.id);
-    if (r.mode === 'Story' && r.stage > this.chapter && r.t - this.last > 3.3) {
+    if (r.cardio && r.stage > this.chapter && r.t - this.last > 3.3) {
       const id = chapters[r.stage];
       this.chapter = r.stage;
       if (id) this.speak(r, id);
@@ -96,6 +97,10 @@ export class Dialogue {
     if (eta > 2.4 || eta < 1.85) return;
     const enemy = source(r.next);
     if (enemy !== 'arm' && enemy !== 'glider') return;
+    // A shuffled route can offer many more arms than riders. Give each
+    // villain a first turn before letting either repeat.
+    const other = enemy === 'arm' ? 'glider' : 'arm';
+    if (this.turns.has(enemy) && !this.turns.has(other)) return;
     const line = this.pick(enemy, taunts[enemy]);
     const reply =
       line === 'ock1'

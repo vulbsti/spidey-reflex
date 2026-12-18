@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import type { BodySample, Lane } from '../types';
 import { GestureEngine } from '../tracking/gestureEngine';
-import { isJump, targets, yellow, type Beat } from './route';
+import { isJump, phrase, targets, yellow, type Beat } from './route';
 import { Run, type Physics } from './run';
 
 const wasm = new WebAssembly.Module(readFileSync('public/flight.wasm'));
@@ -82,6 +82,17 @@ function play(run: Run, fps: number, delay: number, reaction: number, jumpRails:
   expect(run.victory).toBe(true);
   expect(run.hits).toBe(0);
   expect(punches).toBe(run.stats.punches);
+  const planned = Array.from({ length: run.duration / 30 }, (_, n) =>
+    phrase(n, run.mode, run.seed, run.pace),
+  ).flat();
+  expect(run.cleared).toBe(planned.length);
+  expect(run.stats).toEqual({
+    jumps: planned.filter((b) => isJump(b.kind) || (jumpRails && b.low)).length,
+    steps: planned.filter((b) => targets[b.kind] !== undefined && !(jumpRails && b.low)).length,
+    punches: planned.filter((b) => b.kind === 'punch').length,
+    slides: planned.filter((b) => b.kind === 'slide').length,
+    swings: planned.filter((b) => b.kind === 'swing').length,
+  });
 }
 
 it.each([15, 24, 30, 60])(
@@ -91,8 +102,8 @@ it.each([15, 24, 30, 60])(
       for (const reaction of [0.22, 0.32, 0.42]) {
         const r = new Run(physics, 'Story');
         play(r, fps, delay, reaction, false);
-        expect(r.cleared).toBe(128);
-        expect(r.stats).toEqual({ jumps: 45, punches: 32, steps: 24, slides: 13, swings: 14 });
+        expect(r.t).toBe(360);
+        expect(r.hearts).toBe(3);
       }
   },
 );
@@ -101,20 +112,12 @@ it.each([15, 24, 30, 60])('plays both Cardio rail choices at %i sampled frames/s
   for (const jumpRails of [true, false])
     for (const reaction of [0.22, 0.32, 0.42]) {
       const r = new Run(physics, 'Workout', 600);
-      r.seed = 17;
       play(r, fps, 0.1, reaction, jumpRails);
-      expect(r.cleared).toBe(277);
-      expect(r.stats).toEqual({
-        jumps: jumpRails ? 117 : 108,
-        punches: 43,
-        steps: jumpRails ? 31 : 40,
-        slides: 73,
-        swings: 13,
-      });
+      expect(r.t).toBe(600);
     }
 });
 
-it('counts a held jab and its return to guard only once during a triple', () => {
+it('counts a held jab and its return to guard only once in an eight-hit set', () => {
   const run = new Run(physics, 'Workout', 600);
   const engine = new GestureEngine();
   engine.beginCalibration(0, 300);
@@ -122,10 +125,12 @@ it('counts a held jab and its return to guard only once during a triple', () => 
 
   // Keep the real Cardio spacing. Hold the first punch through the second
   // yellow window, then retract just as that second drone reaches the player.
-  run.beats = run.beats.filter((b) => b.combo?.size === 3);
-  const [first, second, third] = run.beats;
+  run.beats = phrase(0, 'Workout', 10).filter((b) => b.combo?.size === 8);
+  expect(run.beats).toHaveLength(8);
+  const [first, second] = run.beats;
+  const last = run.beats[7];
   run.t = first.at - 1.5;
-  while (run.t < third.at + 0.05) {
+  while (run.t < last.at + 0.05) {
     const ms = run.t * 1000;
     const age =
       run.t < second.at - 0.12
@@ -137,5 +142,5 @@ it('counts a held jab and its return to guard only once during a triple', () => 
     run.tick(1 / 30, ms);
   }
   expect(run.stats.punches).toBe(1);
-  expect(run.timing.entries.map((row) => row.result)).toEqual(['clear', 'miss', 'miss']);
+  expect(run.timing.entries.map((row) => row.result)).toEqual(['clear', ...Array(7).fill('miss')]);
 });

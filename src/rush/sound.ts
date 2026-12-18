@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 import { SoundEffects } from '../game/audio';
-import { Music } from './music';
+import { Music, chaseBpm } from './music';
+import { finaleSeconds } from './route';
 import { Chase } from './chase';
 import lines from './lines.json';
 import type { Line, Run } from './run';
@@ -51,10 +52,16 @@ export class Score {
     this.atmosphere = undefined;
     this.cue = undefined;
   }
+  private get duckLevel() {
+    // Compensate for the louder chase, keeping speech at its original level.
+    return this.cue === 'pursuit' ? 0.27 : 0.35;
+  }
   private duck(on: boolean) {
     this.speaking = on;
     for (const bus of [this.bed, this.atmosphere]) {
-      if (bus) bus.gain.setTargetAtTime(on ? 0.35 : 1, bus.context.currentTime, on ? 0.025 : 0.23);
+      if (!bus) continue;
+      const level = bus === this.bed ? this.duckLevel : 0.35;
+      bus.gain.setTargetAtTime(on ? level : 1, bus.context.currentTime, on ? 0.025 : 0.23);
     }
   }
   say(id: Line) {
@@ -112,9 +119,9 @@ export class Score {
     this.music = undefined;
     this.bed?.disconnect();
     this.bed = c.createGain();
-    this.bed.gain.value = this.speaking ? 0.35 : 1;
+    this.bed.gain.value = this.speaking ? this.duckLevel : 1;
     this.bed.connect(c.destination);
-    this.step = Math.floor(elapsed * 6.4);
+    this.step = Math.floor((elapsed * (cue === 'intro' ? 96 : chaseBpm)) / 15);
     this.next = c.currentTime;
     const entry = Object.entries(tracks).find(([path]) => path.startsWith('./music/' + cue + '.'));
     if (typeof entry?.[1] !== 'string') return;
@@ -139,19 +146,20 @@ export class Score {
       this.chase = new Chase(c, this.atmosphere);
     }
     this.chase.update(r, intro);
-    const final = r.mode === 'Story' && r.t >= 300;
+    const remaining = r.duration - r.t;
+    const final = r.cardio && remaining <= finaleSeconds;
     const climax = final && hasFinal;
     this.score(
       c,
       intro !== null ? 'intro' : climax ? 'oscorp' : 'pursuit',
-      intro ?? (climax ? r.t - 300 : r.t),
+      intro ?? (climax ? finaleSeconds - remaining : r.t),
     );
     if (this.music || (intro === null && this.layers.play(this.bed!, r, final))) return;
-    // 96 BPM, one four-beat bar per 2.5 s obstacle slot.
+    // The fallback shares the music tempo, independent of the obstacle clock.
     if (this.next < c.currentTime) this.next = c.currentTime + 0.005;
     while (this.next < c.currentTime + 0.14) {
       this.beat(c, this.next, this.step++ % 64, r.hero, intro !== null, final);
-      this.next += 60 / 96 / 4;
+      this.next += 15 / (intro !== null ? 96 : chaseBpm);
     }
   }
   victory() {

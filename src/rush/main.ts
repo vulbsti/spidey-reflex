@@ -2,7 +2,7 @@ import './style.css';
 import { WebcamController } from '../tracking/webcamController';
 import type { Lane, PlayerActionEvent } from '../types';
 import { Run, speed, stageNames, type Physics, type Mode, type Line } from './run';
-import { cardioPhase, preview, targets, yellow, type Pace } from './route';
+import { cardioPhase, preview, targets, usesCardio, yellow, type Pace } from './route';
 import { Scene } from './scene';
 import { Score } from './sound';
 import lines from './lines.json';
@@ -33,12 +33,11 @@ let time = 0,
   lastSeen = 0,
   calibResume = false,
   ready = false;
-const bestKey = () =>
-  'reflex-blackout-v2-' +
-  mode +
-  (mode === 'Workout'
-    ? '-' + (run.pace === 'Cardio' ? 'Cardio2' : run.pace) + '-' + run.duration
-    : '');
+const bestKey = () => {
+  const version = run.cardio ? 'v3' : 'v2';
+  const workout = mode === 'Workout' ? '-' + run.pace + '-' + run.duration : '';
+  return 'reflex-blackout-' + version + '-' + mode + workout;
+};
 const queue: [number, Line][] = [
   [0.06, 'screen'],
   [2.28, 'wave'],
@@ -133,20 +132,22 @@ function finish() {
     sound.say(run.line);
   }
 }
+const selectedPace = () =>
+  mode === 'Workout' ? (el<HTMLSelectElement>('pace').value as Pace) : 'Cardio';
 function begin() {
   run = new Run(
     physics,
     mode,
     mode === 'Workout' ? Number(el<HTMLSelectElement>('minutes').value) * 60 : 360,
     attempt++,
-    mode === 'Workout' ? (el<HTMLSelectElement>('pace').value as Pace) : 'Cardio',
+    selectedPace(),
   );
   run.hero = hero;
   run.assisted = webcam.isActive && webcam.currentEngine === 'turbo-cv';
   run.onSound = (s) => sound.effect(s);
   run.onLine = (id) => sound.say(id);
   time = 0;
-  setState(mode === 'Story' && intro ? 'intro' : 'live');
+  setState(run.cardio && intro ? 'intro' : 'live');
 }
 function skip() {
   if (state !== 'intro') return;
@@ -246,14 +247,18 @@ choose('modes', (_, b) => {
   text(
     'detail',
     mode === 'Story'
-      ? '6 MIN • 6 DISTRICTS • 3 LIVES'
+      ? '6 MIN • CARDIO • 3 LIVES'
       : mode === 'Endless'
         ? 'NO FINISH LINE • 3 LIVES'
         : 'TIMED SESSION • UNLIMITED LIVES',
   );
   show('workout', mode === 'Workout');
-  show('introToggle', mode === 'Story');
+  updateIntroToggle();
 });
+function updateIntroToggle() {
+  show('introToggle', usesCardio(mode, selectedPace()));
+}
+el('pace').onchange = updateIntroToggle;
 click('introToggle', () => {
   intro = !intro;
   text('introToggle', 'Intro ' + (intro ? 'on' : 'off'));
@@ -280,6 +285,7 @@ click('timing', () => {
     {
       mode,
       pace: run.pace,
+      seed: run.seed,
       seconds: run.t,
       input: webcam.isActive ? webcam.currentEngine : 'keyboard',
       entries: run.timing.entries,
@@ -371,15 +377,15 @@ function hud() {
     dt = b?.at - run.t;
   text('stage', stageNames[run.stage]);
   show('objective', run.mode !== 'Endless');
+  const phase = run.cardio ? cardioPhase(Math.floor(run.t / 30)).name : run.pace;
   if (run.mode === 'Story')
-    text('objective', 'OSCORP TOWER  /  ' + Math.ceil((run.duration - run.t) * speed) + ' M');
+    text('objective', phase + '  /  ' + Math.ceil((run.duration - run.t) * speed) + ' M TO OSCORP');
   text(
     'points',
     (run.hero ? 'GWEN' : 'MILES') + '  /  ' + run.score + ' PTS  ·  ' + run.streak + ' CLEAN',
   );
   if (run.mode === 'Workout') {
     const remaining = Math.ceil(run.duration - run.t);
-    const phase = run.pace === 'Cardio' ? cardioPhase(Math.floor(run.t / 30)).name : run.pace;
     text('health', Math.floor(remaining / 60) + ':' + String(remaining % 60).padStart(2, '0'));
     text('objective', phase);
   } else text('health', '♥'.repeat(run.hearts) + '♡'.repeat(3 - run.hearts));
