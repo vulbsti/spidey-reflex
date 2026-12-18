@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 import { SoundEffects } from '../game/audio';
+import { Music } from './music';
 import { Chase } from './chase';
 import lines from './lines.json';
 import type { Line, Run } from './run';
@@ -15,6 +16,7 @@ type Cue = 'intro' | 'pursuit' | 'oscorp' | 'victory';
 
 export class Score {
   fx = new SoundEffects();
+  private layers = new Music();
   private ctx?: AudioContext;
   private voice?: HTMLAudioElement;
   private music?: HTMLAudioElement;
@@ -31,6 +33,7 @@ export class Score {
   start() {
     this.ctx ??= new AudioContext();
     void this.ctx.resume();
+    void this.layers.prepare();
     this.fx.playStart();
   }
   stop() {
@@ -38,6 +41,7 @@ export class Score {
     this.voice = undefined;
     window.speechSynthesis?.cancel();
     this.speaking = false;
+    this.layers.stop();
     this.music?.pause();
     this.music = undefined;
     this.bed?.disconnect();
@@ -103,6 +107,7 @@ export class Score {
   private score(c: AudioContext, cue: Cue, elapsed: number) {
     if (this.cue === cue) return;
     this.cue = cue;
+    this.layers.stop();
     this.music?.pause();
     this.music = undefined;
     this.bed?.disconnect();
@@ -141,7 +146,7 @@ export class Score {
       intro !== null ? 'intro' : climax ? 'oscorp' : 'pursuit',
       intro ?? (climax ? r.t - 300 : r.t),
     );
-    if (this.music) return;
+    if (this.music || (intro === null && this.layers.play(this.bed!, r, final))) return;
     // 96 BPM, one four-beat bar per 2.5 s obstacle slot.
     if (this.next < c.currentTime) this.next = c.currentTime + 0.005;
     while (this.next < c.currentTime + 0.14) {

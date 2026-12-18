@@ -17,30 +17,56 @@ Run `npm ci` and `npm run dev`, then open the printed localhost URL. The webcam 
 
 | Motion | Keyboard | In the chase |
 |---|---|---|
-| Step to a side, return to the middle | A / D or arrows, one position per press | Dodge Goblin’s glider and the drone |
+| Step to a side, return to the middle | A / D or arrows, one position per press | Dodge the rider through the open lane marked with a cyan arrow |
+| Punch with either hand | F | Break the solo drone with a bright ring. For a pair, punch once for each cue |
 | Jump | Space / W / ↑ | Flip across a short drop or vault a low tentacle |
 | Duck | S / ↓ | Slide under a high tentacle |
 | Reach up with either hand | E | Catch a line for a long swing. Relax the arm after launch |
 
-Use Q to switch heroes, P / Esc to pause, C to recalibrate and M for mute. Eight clean clears restore a heart. Miss a gap and the automatic recovery line costs a heart. The camera controller uses the original Pose Lite implementation with CPU delegate fallback. If the model cannot load, Turbo CV takes over and swings are automatic. Video is processed in the browser. Initial pose setup fetches the original model and runtime from Google and jsDelivr.
+Use Q to switch heroes, P / Esc to pause, C to recalibrate and M for mute. Eight clean clears restore a heart. Miss a gap and the automatic recovery line costs a heart. The camera controller uses the original Pose Lite implementation with CPU delegate fallback. If the model cannot load, Turbo CV takes over. Its **Auto arms** mode handles both punches and swings without adding them to your movement counts. Video is processed in the browser. Initial pose setup fetches the original model and runtime from Google and jsDelivr.
 
-Story has a six-minute finish. Endless remixes the same choreography until you run out of hearts. Workout has a 10, 20 or 30 minute timer, lighter intervals and unlimited retries in place. The original runner with tracking diagnostics remains at /classic.html.
+### Pace
+
+**Story** has 128 encounters in six minutes. The opening minute keeps the original 20 contact times and uses eight jumps, four punches, four lane changes, two ducks and two swings. Across the mission there are 45 jumps, 32 punches, 24 lane changes, 13 ducks and 14 swings. Glass Canyon gives you longer stretches in the air. The first pair of drones arrives on the Express at 3:14.375 and 3:15.625. A second jab needs a fresh motion, with either hand.
+
+**Endless** shuffles the route after the opening minute. **Workout** runs for 10, 20 or 30 minutes with unlimited lives. Cardio gives you a 30-second recovery section after each minute of effort. Steady uses lighter sections throughout with fewer jumps and only single drones. The original runner and its camera diagnostics remain at `/classic.html`.
+
+### Check the timing
+
+Try Story with the intro off. The first jump is at 9 seconds, the first punch at 11.5, the low arm at 14, the duck at 16.5 and the swing at 19. Compare the two jumps at 37.5 and 40 seconds. Both kinds of jump turn yellow 810 ms before contact and accept takeoffs up to 100 ms before yellow. A takeoff during the last 140 ms of an earlier landing can be queued for the next obstacle. Swings allow at least five seconds between the roof edge and the next contact.
+
+Pause after a few encounters or finish a run, then choose **Save timing report**. The JSON stays on your device and contains the last 1,024 judged encounters. It has no video or pose coordinates.
+
+| Field | How to read it |
+|---|---|
+| `targetSec` | Scheduled contact in seconds of game time |
+| `cueMs`, `yellowMs` | First displayed cue and yellow prompt, relative to contact. Negative means early |
+| `intentMs`, `inputMs` | First matching movement signal and first matching recognized action, also relative to contact |
+| `sampleToHandlerMs` | Time from the webcam frame callback timestamp to handling the action. This excludes camera capture and display delay |
+| `acceptedMs`, `judgedMs` | When the game accepted the move and when it checked the result, relative to contact |
+| `result` | `clear`, `miss`, `motion-assist` for a fresh movement already underway at contact, or `auto` for Turbo CV |
+
+A missing timestamp means the corresponding event wasn't observed. For example, staying in the correct lane can clear a gate without a new input. An early input followed by a miss can indicate a timing-window problem. The first movement signal only approximates when a person began moving.
 
 ## Production checkpoint
 
 The four multipart Blender models adapt the supplied references for Miles, Gwen, the hooded Green Goblin and the masked Superior Octopus. The game uses the same hero models in character selection, cutscenes and gameplay. Run Blender in a scratch directory with `blender -b --python /absolute/path/to/art/runners.py` to regenerate them. Copy miles.glb, gwen.glb, goblin.glb and octopus.glb to public/. Three.js assembles the local pivots, drives the joints and draws the world. The skyline and façade atlas are generated images. Three.js animates the glider and four segmented mechanical arms. [One arm sweeps across the route](arm.jpg) at the height of the required jump or duck. Nearby buildings, rooftop pieces, machinery and characters are geometry. The C++ movement curves and lateral response ship as public/flight.wasm. To rebuild with Zig 0.13, run `sh art/compile.sh` at the project root.
 
-Run `npm test` and `npm run build`. Scripted movement covers successful completion, misses, delayed tracking, automatic swings, swapping and long sessions. The planned route uses the same modular architecture through six sections. It has a limited set of threats and a single primary rooftop path. Physical fatigue, perceived latency and frame rate on the intended webcam hardware still need hands-on testing. First check the timing of the first jump, duck and swing at 9, 11.5 and 19 seconds of gameplay. Record difficult gestures with the classic runner's diagnostic panel if needed.
+Run `npm test` and `npm run build`. The tests include synthetic body samples at 15, 24, 30 and 60 frames per second with 50 or 100 ms of simulated delay and three response times. Physical fatigue, tracking in an actual room and perceived lag still need hands-on testing.
 
 ## Audio
 
-[Listen to 32 seconds of a scripted chase](chase-preview.mp3). The capture uses the browser score. Miles hits a glider at four seconds. Goblin gets a comeback on the next pass, then Gwen takes over and clips a glider of her own. This capture predates the current Miles voice.
+**Neightwatcher** supplies the opening, chase and victory. The drums and bass drop back during a swing and return when you land. In the final minute, the track cuts to a guitar break and builds to the last drum fill. Gameplay runs on its own clock so a player can still clear every obstacle with sound off. See the [music build notes](../../src/rush/music/README.md) for the source arrangement and optional custom cues.
 
-The game ships with 47 locally played ElevenLabs recordings. The voices are Andray for Miles, Jessica for Gwen, Harry for Goblin and George for Octavius. **Read the [voice and tone guide](voice-guide.md) before writing or recording dialogue.** All lines have subtitles. They work without an account or runtime voice requests. The music and chase effects drop in volume during speech. In a clean run, listen for Octavius predicting your next move. Duck in time to get a comeback. Miss it and the active hero reacts to the hit. The next attempt rotates the lines.
+[Earlier scripted chase sample](chase-preview.mp3) · This predates the current Miles voice, route and music.
+
+The game ships with 47 locally played ElevenLabs recordings. The voices are Andray for Miles, Jessica for Gwen, Harry for Goblin and George for Octavius. **Read the [voice and tone guide](voice-guide.md) before writing or recording dialogue.** All lines have subtitles. They work without an account or runtime voice requests. The music and chase effects drop in volume during speech. In a clean run, listen for Octavius predicting your next move. Clear his low arm to get a comeback. Miss it and the active hero reacts to the hit. The next attempt rotates the lines.
 
 To regenerate a line, run `art/voices.py` from a scratch directory containing a copy of `src/rush/lines.json` with the desired entries. Set `ELEVENLABS_API_KEY` in the process environment. The script only generates missing files in `vo/`. Match the new take to the shipped volume (about −20 LUFS and a −2 dB true peak ceiling), check the line against its caption window and copy it to `src/rush/vo/`. Keep credentials outside the repository.
 
 ### Suno prompts
+
+These were the original briefs for optional replacement cues. The shipped game uses the stem arrangement above.
 
 Make four separate instrumentals. Start with **Pursuit** to find the hook. Use the same four notes (D, F, A, E) in all four cues. Keep the melody sparse in the center of the mix, where the voices sit. At 96 BPM a bar lasts 2.5 seconds, the spacing between most obstacles. Double-time hats supply the cardio pace. The game runs its own clock so timing a dodge to a drum hit is optional.
 
@@ -60,7 +86,7 @@ Make four separate instrumentals. Start with **Pursuit** to find the hook. Use t
 
 > Instrumental five-second victory sting, two bars at 96 BPM. Play D F A E once on warm electric piano, resolve to F major with a muted trumpet and bright guitar harmonics. One soft kick like a heartbeat. Let the last chord ring, intimate and relieved, like a city block lighting up again. No voices or choir.
 
-### Edit points
+### Optional replacement cues
 
 Treat Suno durations and pitches as targets. Check the actual tempo and cut at bar boundaries before importing. Use one file per cue in `src/rush/music/` and rebuild. WAV is a good choice for cutting precise loops. The built-in score remains available for omitted cues.
 
@@ -68,5 +94,5 @@ Treat Suno durations and pitches as targets. Check the actual tempo and cut at b
 |---|---|---|
 | `intro.wav` | 16 seconds | Story opening, stops on skip |
 | `pursuit.wav` | 60 bars, 150 seconds | Loops twice in Story before the last minute, also loops in Workout and Endless |
-| `oscorp.wav` | 24 bars, 60 seconds | Story only, from 5:00 to the rooftop cutoff. If omitted, Pursuit continues |
+| `oscorp.wav` | 24 bars, 60 seconds | Story only, from 5:00 to the rooftop cutoff. If omitted, a custom Pursuit continues |
 | `victory.wav` | 2 bars, 5 seconds | Plays once under the closing exchange |
