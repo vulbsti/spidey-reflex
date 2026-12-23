@@ -1,3 +1,4 @@
+import { DEV_TOOLS } from '../devTools';
 import type {
   BodySample,
   CalibrationProfile,
@@ -80,12 +81,13 @@ export class WebcamController {
   private readonly turboTracker = new TurboCvTracker();
   private readonly poseTracker = new PoseLiteTracker();
 
-  // Default to Pose GPU for reliable real-room human landmark tracking (~5-10ms GPU),
-  // with automatic fallback to Turbo CV (~1ms CPU) if unavailable.
+  // Default to Pose GPU for reliable real-room human landmark tracking (~5-10ms GPU).
+  // Never silently auto-fallback to Turbo CV; only switch if the user explicitly opts in.
   private engine: TrackerEngineId = 'pose-lite-gpu';
   private stream: MediaStream | null = null;
   private running = false;
   private loadingEngine = false;
+  private poseInitFailed = false;
   private errorMsg: string | undefined;
 
   private rafId: number | null = null;
@@ -142,6 +144,14 @@ export class WebcamController {
     return this.isRecording;
   }
 
+  get poseFailed(): boolean {
+    return this.poseInitFailed;
+  }
+
+  get lastError(): string | undefined {
+    return this.errorMsg;
+  }
+
   getProfile(): CalibrationProfile {
     return this.gesture.getProfile();
   }
@@ -150,57 +160,67 @@ export class WebcamController {
     this.gesture.setSensitivity(value);
   }
 
-  async ensureEngineReady(): Promise<void> {
+  /**
+   * Warms up Pose GPU WASM & model in the background on the title screen so
+   * clicking "Start with webcam" starts calibration immediately.
+   */
+  preloadEngine(): void {
+    if (this.engine === 'pose-lite-gpu' && !this.poseTracker.isReady) {
+      void this.poseTracker.init().catch(() => {
+        // Defer error reporting until the user actually enables the camera.
+      });
+    }
+  }
+
+  async ensureEngineReady(): Promise<boolean> {
     if (this.engine === 'pose-lite-gpu' && !this.poseTracker.isReady) {
       this.loadingEngine = true;
       this.emitTelemetry(false, 0);
       try {
         await this.poseTracker.init();
+        this.poseInitFailed = false;
+        this.errorMsg = undefined;
       } catch (err) {
+        this.poseInitFailed = true;
         this.errorMsg =
           err instanceof Error
-            ? `Pose GPU failed (${err.message}); using Turbo CV`
-            : 'Pose GPU unavailable; using Turbo CV';
-        this.engine = 'turbo-cv';
+            ? `Pose GPU failed (${err.message})`
+            : 'Pose GPU unavailable on this device';
+        return false;
       } finally {
         this.loadingEngine = false;
         this.emitTelemetry(false, 0);
       }
     }
+    return true;
   }
 
-  async setEngine(nextEngine: TrackerEngineId): Promise<void> {
+  async setEngine(nextEngine: TrackerEngineId): Promise<boolean> {
     if (nextEngine === this.engine && !this.errorMsg) {
-      await this.ensureEngineReady();
-      return;
+      return this.ensureEngineReady();
     }
     this.engine = nextEngine;
     this.errorMsg = undefined;
+    if (nextEngine === 'pose-lite-gpu') {
+      this.poseInitFailed = false;
+    }
 
-    await this.ensureEngineReady();
+    const ready = await this.ensureEngineReady();
+    if (!ready) {
+      return false;
+    }
 
     if (this.engine === 'turbo-cv') {
       this.turboTracker.beginModelCalibration();
     }
     this.gesture.resetMotionState();
     this.emitTelemetry(false, 0);
+    return true;
   }
 
-  async startCamera(): Promise<boolean> {
-    if (this.stream && this.running) {
-      await this.ensureEngineReady();
-      return true;
-    }
-    this.errorMsg = undefined;
-
-    if (!navigator.mediaDevices?.getUserMedia) {
-      this.errorMsg = 'Webcam API unavailable in this browser';
-      this.emitTelemetry(false, 0);
-      return false;
-    }
-
+  private async requestCameraStream(): Promise<MediaStream> {
     try {
-      this.stream = await navigator.mediaDevices.getUserMedia({
+      return await navigator.mediaDevices.getUserMedia({
         video: {
           facingMode: 'user',
           width: { ideal: 320, max: 640 },
@@ -209,6 +229,39 @@ export class WebcamController {
         },
         audio: false,
       });
+    } catch (err) {
+      if (
+        err instanceof Error &&
+        (err.name === 'OverconstrainedError' || err.name === 'ConstraintNotSatisfiedError')
+      ) {
+        return navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: 'user',
+            width: { ideal: 320 },
+            height: { ideal: 240 },
+          },
+          audio: false,
+        });
+      }
+      throw err;
+    }
+  }
+
+  async startCamera(): Promise<boolean> {
+    if (this.stream && this.running) {
+      return this.ensureEngineReady();
+    }
+    this.errorMsg = undefined;
+    this.poseInitFailed = false;
+
+    if (!navigator.mediaDevices?.getUserMedia) {
+      this.errorMsg = 'Webcam API unavailable in this browser';
+      this.emitTelemetry(false, 0);
+      return false;
+    }
+
+    try {
+      this.stream = await this.requestCameraStream();
 
       this.video.srcObject = this.stream;
       await this.video.play();
@@ -216,10 +269,17 @@ export class WebcamController {
       this.running = true;
       this.fpsFrameCount = 0;
       this.fpsWindowStartMs = performance.now();
+      this.avgProcessMs = 0;
+      this.lastProcessMs = 0;
       this.turboTracker.reset();
 
-      // Ensure Pose GPU model finishes loading BEFORE calibration begins
-      await this.ensureEngineReady();
+      // Ensure Pose GPU model finishes loading BEFORE calibration begins.
+      // Never auto-fallback to Turbo CV if Pose GPU fails.
+      const ready = await this.ensureEngineReady();
+      if (!ready) {
+        this.stopCamera();
+        return false;
+      }
 
       this.scheduleNextFrame();
       this.emitTelemetry(false, 0);
@@ -276,6 +336,13 @@ export class WebcamController {
   async startDiagnosticRecording(
     durationMs = 10000
   ): Promise<DiagnosticRecordingResult> {
+    if (!DEV_TOOLS) {
+      return {
+        sessionId: '',
+        frameCount: 0,
+        error: 'Diagnostic recording is only enabled in development builds',
+      };
+    }
     if (this.isRecording) {
       return {
         sessionId: '',
@@ -395,36 +462,38 @@ export class WebcamController {
       let videoSavedPath: string | undefined;
       let error: string | undefined;
 
-      try {
-        const jRes = await fetch(
-          `/api/save-diagnostic-json?id=${encodeURIComponent(sessionId)}`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload, null, 2),
-          }
-        );
-        if (jRes.ok) {
-          const data = (await jRes.json()) as { filePath?: string };
-          jsonSavedPath = data.filePath;
-        }
-        if (videoBlob && videoBlob.size > 0) {
-          const vRes = await fetch(
-            `/api/save-diagnostic-video?id=${encodeURIComponent(sessionId)}`,
+      if (DEV_TOOLS) {
+        try {
+          const jRes = await fetch(
+            `/api/save-diagnostic-json?id=${encodeURIComponent(sessionId)}`,
             {
               method: 'POST',
-              headers: { 'Content-Type': 'video/webm' },
-              body: videoBlob,
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload, null, 2),
             }
           );
-          if (vRes.ok) {
-            const data = (await vRes.json()) as { filePath?: string };
-            videoSavedPath = data.filePath;
+          if (jRes.ok) {
+            const data = (await jRes.json()) as { filePath?: string };
+            jsonSavedPath = data.filePath;
           }
+          if (videoBlob && videoBlob.size > 0) {
+            const vRes = await fetch(
+              `/api/save-diagnostic-video?id=${encodeURIComponent(sessionId)}`,
+              {
+                method: 'POST',
+                headers: { 'Content-Type': 'video/webm' },
+                body: videoBlob,
+              }
+            );
+            if (vRes.ok) {
+              const data = (await vRes.json()) as { filePath?: string };
+              videoSavedPath = data.filePath;
+            }
+          }
+        } catch (err) {
+          error =
+            err instanceof Error ? err.message : 'Failed to save diagnostics';
         }
-      } catch (err) {
-        error =
-          err instanceof Error ? err.message : 'Failed to save diagnostics';
       }
 
       this.callbacks.onRecordingState?.({
@@ -479,9 +548,10 @@ export class WebcamController {
 
   private onFrame(nowMs: number): void {
     if (!this.running || this.loadingEngine) return;
+    if (this.engine === 'pose-lite-gpu' && !this.poseTracker.isReady) return;
 
     const sample: BodySample =
-      this.engine === 'pose-lite-gpu' && this.poseTracker.isReady
+      this.engine === 'pose-lite-gpu'
         ? this.poseTracker.processFrame(this.video, nowMs)
         : this.turboTracker.processFrame(this.video, nowMs);
 
@@ -524,8 +594,8 @@ export class WebcamController {
       this.callbacks.onActions(actions);
     }
 
-    // Record per-frame diagnostic log when recording
-    if (this.isRecording) {
+    // Record per-frame diagnostic log when recording (dev only)
+    if (DEV_TOOLS && this.isRecording) {
       const dbg = this.gesture.getDebugState();
       const arm = sample.armData;
       this.recordFrames.push({
@@ -578,7 +648,9 @@ export class WebcamController {
       this.fpsWindowStartMs = nowMs;
     }
 
-    this.drawOverlay(sample, nowMs);
+    if (this.overlay.offsetParent !== null) {
+      this.drawOverlay(sample, nowMs);
+    }
 
     if (nowMs - this.lastTelemetryEmitMs >= 80) {
       this.lastTelemetryEmitMs = nowMs;
