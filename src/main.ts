@@ -233,8 +233,9 @@ async function startWithCameraAndCalibrate(launchNewRun: boolean): Promise<void>
   const ok = await webcam.startCamera();
   if (!ok) {
     game.setMode('menu');
-    startCameraStatus.textContent =
-      'Camera unavailable or denied. You can still play immediately with Keyboard (WASD / Arrows)!';
+    startCameraStatus.textContent = webcam.poseFailed
+      ? `${webcam.lastError ?? 'Pose GPU failed to load'}. Switch to Turbo CV manually or play with Keyboard (WASD / Arrows).`
+      : 'Camera unavailable or denied. You can still play immediately with Keyboard (WASD / Arrows)!';
     return;
   }
 

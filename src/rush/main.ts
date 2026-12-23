@@ -87,6 +87,7 @@ function setState(s: State) {
   sound.stop();
   if (s === 'live') {
     lastSeen = performance.now();
+    highLatencySince = 0;
     run.held = false;
     run.intent = undefined;
   }
@@ -260,16 +261,25 @@ async function calibrate(resume: boolean) {
     if (resume) {
       setState('live');
       pause(true);
-    } else setState('home');
-    if (webcam.poseFailed) {
-      text(
-        'status',
-        'Pose GPU could not start on this device. Use keyboard or switch to faster (low accuracy) mode.',
-      );
-      show('homeFallback', true);
+      if (webcam.poseFailed) {
+        panel(
+          'Motion setup',
+          'Pose GPU unavailable',
+          'Pose GPU could not start on this device. Resume with keyboard or return to Menu to try faster (low accuracy) mode.',
+        );
+      }
     } else {
-      text('status', 'Camera unavailable. Allow camera access in your browser or use keyboard.');
-      show('homeFallback', false);
+      setState('home');
+      if (webcam.poseFailed) {
+        text(
+          'status',
+          'Pose GPU could not start on this device. Use keyboard or switch to faster (low accuracy) mode.',
+        );
+        show('homeFallback', true);
+      } else {
+        text('status', 'Camera unavailable. Allow camera access in your browser or use keyboard.');
+        show('homeFallback', false);
+      }
     }
     return;
   }
