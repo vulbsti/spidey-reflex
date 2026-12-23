@@ -199,6 +199,7 @@ export class WebcamController {
     if (nextEngine === this.engine && !this.errorMsg) {
       return this.ensureEngineReady();
     }
+    const prevEngine = this.engine;
     this.engine = nextEngine;
     this.errorMsg = undefined;
     if (nextEngine === 'pose-lite-gpu') {
@@ -207,6 +208,10 @@ export class WebcamController {
 
     const ready = await this.ensureEngineReady();
     if (!ready) {
+      if (this.running) {
+        this.engine = prevEngine;
+      }
+      this.emitTelemetry(false, 0);
       return false;
     }
 
@@ -648,7 +653,7 @@ export class WebcamController {
       this.fpsWindowStartMs = nowMs;
     }
 
-    if (this.overlay.offsetParent !== null) {
+    if (this.overlay.getClientRects().length > 0) {
       this.drawOverlay(sample, nowMs);
     }
 
