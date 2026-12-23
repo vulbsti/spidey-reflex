@@ -389,6 +389,7 @@ click('poseBtn', () => {
   })();
 });
 if (DEV_TOOLS) {
+  show('classicLink', true);
   click('timing', () => {
     const data = JSON.stringify(
       {
@@ -410,6 +411,7 @@ if (DEV_TOOLS) {
   });
 } else {
   el('timing')?.remove();
+  el('classicLink')?.remove();
 }
 click('exit', () => {
   token++;
