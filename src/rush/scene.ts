@@ -202,7 +202,9 @@ export class Scene {
     const w = innerWidth,
       h = innerHeight;
     const baseDpr = Math.min(devicePixelRatio, 1.65, Math.sqrt(3400000 / (w * h)));
-    this.renderer.setPixelRatio(Math.max(0.75, baseDpr * this.qualityScale));
+    this.renderer.setPixelRatio(
+      this.qualityScale >= 1 ? baseDpr : Math.min(baseDpr, Math.max(0.75, baseDpr * this.qualityScale)),
+    );
     this.renderer.setSize(w, h, false);
     this.cam.aspect = w / h;
     const crop = Math.min(1, ((w / h) * 9) / 16);
