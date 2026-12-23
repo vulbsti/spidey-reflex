@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>REFLEX — Real-Time Body-Tracked 3D Runner</title>
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="game-canvas"></canvas>
+
+      <!-- Top HUD -->
+      <header class="hud-top hidden" id="hud-top">
+        <div class="hud-card score-card">
+          <div class="metric">
+            <span class="label">SHIELD</span>
+            <span class="value hearts" id="hud-hearts">♥♥♥</span>
+          </div>
+          <div class="metric">
+            <span class="label">SCORE</span>
+            <span class="value" id="hud-score">0</span>
+          </div>
+          <div class="metric">
+            <span class="label">DIST</span>
+            <span class="value" id="hud-dist">0m</span>
+          </div>
+          <div class="metric">
+            <span class="label">SPEED</span>
+            <span class="value accent" id="hud-speed">1.0x</span>
+          </div>
+          <div class="metric">
+            <span class="label">MULT</span>
+            <span class="value gold" id="hud-mult">x1</span>
+          </div>
+        </div>
+
+        <div class="hud-card cardio-card">
+          <div class="cardio-stat"><span class="dot jump"></span><span id="hud-jumps">0</span> Jumps</div>
+          <div class="cardio-stat"><span class="dot duck"></span><span id="hud-ducks">0</span> Ducks</div>
+          <div class="cardio-stat"><span class="dot dodge"></span><span id="hud-dodges">0</span> Dodges</div>
+          <div class="cardio-stat"><span class="dot punch"></span><span id="hud-punches">0</span> Punches</div>
+          <div class="cardio-stat"><span class="dot swing"></span><span id="hud-swings">0</span> Swings</div>
+          <div class="cardio-stat kcal"><span id="hud-kcal">0.0</span> kcal</div>
+        </div>
+
+        <div class="hud-actions">
+          <button class="icon-btn" id="btn-mute" title="Toggle Sound (M)">🔊</button>
+          <button class="icon-btn" id="btn-pause" title="Pause (Esc / P)">⏸</button>
+        </div>
+      </header>
+
+      <!-- Center Action Callout -->
+      <div class="action-toast" id="action-toast"></div>
+
+      <!-- Webcam PiP & Telemetry Panel -->
+      <aside class="tracker-panel" id="tracker-panel">
+        <div class="tracker-header">
+          <span class="tracker-title">BODY TRACKER</span>
+          <span class="latency-pill" id="latency-pill">OFFLINE</span>
+        </div>
+
+        <div class="pip-wrap">
+          <video id="webcam-video" playsinline muted autoplay></video>
+          <canvas id="tracker-overlay" width="320" height="240"></canvas>
+          <div class="pip-action-badge" id="pip-action-badge"></div>
+        </div>
+
+        <div class="lane-indicator" id="lane-indicator">
+          <span class="lane-pill" id="lane-pill-left">◀ LEFT</span>
+          <span class="lane-pill active" id="lane-pill-center">CENTER</span>
+          <span class="lane-pill" id="lane-pill-right">RIGHT ▶</span>
+        </div>
+
+        <div class="tracker-controls">
+          <div class="engine-toggle" role="group" aria-label="Tracking Engine">
+            <button class="seg-btn active" id="engine-pose" data-engine="pose-lite-gpu" title="MediaPipe BlazePose Lite on GPU (~5-10ms, accurate skeleton in any room)">
+              Pose GPU
+            </button>
+            <button class="seg-btn" id="engine-turbo" data-engine="turbo-cv" title="Pure CV silhouette tracker (~1-2ms CPU, zero ML download)">
+              Turbo CV (~1ms)
+            </button>
+          </div>
+
+          <div class="control-row">
+            <label for="sensitivity-slider">Sensitivity</label>
+            <input id="sensitivity-slider" type="range" min="0.6" max="1.6" step="0.05" value="1.0" />
+            <span id="sensitivity-val">1.0x</span>
+          </div>
+
+          <div class="control-buttons">
+            <button class="mini-btn" id="btn-camera-toggle">Enable Camera</button>
+            <button class="mini-btn accent" id="btn-recalibrate" disabled>Calibrate (C)</button>
+          </div>
+
+          <button class="mini-btn record-btn" id="btn-record-diag">
+            ● Record 10s Motion Sample
+          </button>
+          <div class="record-status hidden" id="record-status"></div>
+        </div>
+      </aside>
+
+      <!-- Main Modal Overlay (Start / Calibrating / Paused / Game Over) -->
+      <main class="modal-backdrop" id="modal-backdrop">
+        <!-- Start Screen -->
+        <section class="modal-card" id="screen-start">
+          <div class="brand-tag">SPIDEY PROTOTYPE · FULL-BODY CARDIO</div>
+          <h1 class="brand-title">REFLEX</h1>
+          <p class="subtitle">
+            Dodge monoliths, jump hurdles, duck laser gates — plus <strong>Punch</strong> crystal walls &amp; <strong>Web-Swing</strong> across chasms!
+          </p>
+
+          <div class="moves-grid moves-grid-5">
+            <div class="move-chip">
+              <div class="move-icon">⬅️ ➡️</div>
+              <div class="move-name">Step / Hop</div>
+              <div class="move-hint">Switch lanes (A / D)</div>
+            </div>
+            <div class="move-chip">
+              <div class="move-icon">⬆️</div>
+              <div class="move-name">Jump Up</div>
+              <div class="move-hint">Low barriers (W / Space)</div>
+            </div>
+            <div class="move-chip">
+              <div class="move-icon">⬇️</div>
+              <div class="move-name">Duck / Squat</div>
+              <div class="move-hint">Laser gates (S / Down)</div>
+            </div>
+            <div class="move-chip highlight-punch">
+              <div class="move-icon">🥊</div>
+              <div class="move-name">Box / Jab</div>
+              <div class="move-hint">Smash crystal walls (F)</div>
+            </div>
+            <div class="move-chip highlight-swing">
+              <div class="move-icon">🕸️</div>
+              <div class="move-name">Web-Swing</div>
+              <div class="move-hint">Hands high &amp; pull (E)</div>
+            </div>
+          </div>
+
+          <div class="engine-note" id="start-camera-status">
+            <strong>Real-Time Body Tracking:</strong> Uses <strong>Pose GPU</strong> (BlazePose Lite on WebGL, ~5–10ms) for accurate skeleton tracking, or switch to <strong>Turbo CV (~1ms)</strong>. Stand ~1.5–2.5m back.
+          </div>
+
+          <div class="modal-cta-row">
+            <button class="primary-btn" id="btn-start-cam">Start with Webcam</button>
+            <button class="secondary-btn" id="btn-start-kb">Play with Keyboard</button>
+          </div>
+
+          <div class="best-score-line" id="start-best-score"></div>
+        </section>
+
+        <!-- Calibration Screen -->
+        <section class="modal-card hidden" id="screen-calibrate">
+          <div class="brand-tag">QUICK AUTO-CALIBRATION</div>
+          <h2 class="modal-heading" id="calib-heading">Stand in the Center</h2>
+          <p class="subtitle" id="calib-desc">
+            Step back so your shoulders &amp; torso are clearly visible in the preview, then hold still for 1 second.
+          </p>
+          <div class="calib-bar-track">
+            <div class="calib-bar-fill" id="calib-bar-fill"></div>
+          </div>
+          <div class="modal-cta-row">
+            <button class="secondary-btn" id="btn-skip-calib">Skip (Keyboard Only)</button>
+          </div>
+        </section>
+
+        <!-- Pause Screen -->
+        <section class="modal-card hidden" id="screen-pause">
+          <div class="brand-tag">PAUSED</div>
+          <h2 class="modal-heading">Catch Your Breath</h2>
+          <div class="modal-cta-row">
+            <button class="primary-btn" id="btn-resume">Resume Run</button>
+            <button class="secondary-btn" id="btn-pause-recalib">Recalibrate</button>
+            <button class="secondary-btn" id="btn-pause-restart">Restart</button>
+          </div>
+        </section>
+
+        <!-- Game Over Screen -->
+        <section class="modal-card hidden" id="screen-gameover">
+          <div class="brand-tag danger">RUN COMPLETE</div>
+          <h2 class="modal-heading">Impact!</h2>
+          <div class="summary-grid">
+            <div class="summary-stat">
+              <span class="label">FINAL SCORE</span>
+              <span class="value" id="go-score">0</span>
+            </div>
+            <div class="summary-stat">
+              <span class="label">BEST SCORE</span>
+              <span class="value gold" id="go-best">0</span>
+            </div>
+            <div class="summary-stat">
+              <span class="label">DISTANCE</span>
+              <span class="value" id="go-dist">0m</span>
+            </div>
+            <div class="summary-stat">
+              <span class="label">CARDIO WORK</span>
+              <span class="value accent" id="go-cardio">0 moves · 0.0 kcal</span>
+            </div>
+          </div>
+          <div class="modal-cta-row">
+            <button class="primary-btn" id="btn-retry">Run Again (Space / Jump)</button>
+            <button class="secondary-btn" id="btn-go-recalib">Recalibrate</button>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
