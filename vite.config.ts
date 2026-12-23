@@ -115,6 +115,11 @@ export default defineConfig({
   },
   build: {
     target: 'es2022',
-    rollupOptions: { input: ['index.html', 'classic.html'] },
+    rollupOptions: {
+      input:
+        process.env.VITE_DEV_TOOLS === 'true'
+          ? ['index.html', 'classic.html']
+          : ['index.html'],
+    },
   },
 });
