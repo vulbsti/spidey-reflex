@@ -63,11 +63,13 @@ function mediapipeWasmPlugin(): Plugin {
     'node_modules/@mediapipe/tasks-vision/wasm'
   );
   let outDir = path.resolve(process.cwd(), 'dist');
+  let shouldCopyOnBuild = false;
 
   return {
     name: 'reflex-mediapipe-wasm',
     configResolved(config) {
       outDir = path.resolve(config.root, config.build.outDir);
+      shouldCopyOnBuild = config.command === 'build' && !process.env.VITEST;
     },
     configureServer(server) {
       server.middlewares.use('/mediapipe/wasm', (req, res, next) => {
@@ -92,6 +94,7 @@ function mediapipeWasmPlugin(): Plugin {
       });
     },
     closeBundle() {
+      if (!shouldCopyOnBuild) return;
       const targetDir = path.join(outDir, 'mediapipe/wasm');
       fs.mkdirSync(targetDir, { recursive: true });
       for (const file of MEDIAPIPE_WASM_FILES) {
