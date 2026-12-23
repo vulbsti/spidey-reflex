@@ -1,4 +1,5 @@
 import './style.css';
+import { DEV_TOOLS } from '../devTools';
 import { WebcamController } from '../tracking/webcamController';
 import type { Lane, PlayerActionEvent } from '../types';
 import { Run, speed, stageNames, type Physics, type Mode, type Line } from './run';
@@ -35,7 +36,11 @@ let time = 0,
   token = 0,
   lastSeen = 0,
   calibResume = false,
-  ready = false;
+  ready = false,
+  qualityStep = 0,
+  highLatencySince = 0,
+  camStartedAt = 0,
+  fallbackOffered = false;
 const bestKey = () => {
   const version = run.cardio ? 'v3' : 'v2';
   const workout = mode === 'Workout' ? '-' + run.pace + '-' + run.duration : '';
@@ -69,8 +74,11 @@ function setState(s: State) {
   el('camView').classList.toggle('large', s === 'calibrate');
   el('panel').className =
     s === 'calibrate' ? 'calibrating' : s === 'finish' && run?.victory ? 'won' : '';
-  show('timing', (s === 'pause' || s === 'finish') && run.timing.entries.length > 0);
+  show('timing', DEV_TOOLS && (s === 'pause' || s === 'finish') && run.timing.entries.length > 0);
   show('settings', s === 'pause' && webcam.isActive);
+  show('poseBtn', s === 'pause' && webcam.isActive && webcam.currentEngine === 'turbo-cv');
+  show('fallbackBtn', fallbackOffered && webcam.currentEngine === 'pose-lite-gpu' && s === 'live');
+  if (s !== 'home') show('homeFallback', false);
   show('restart', s !== 'calibrate');
   show('resume', s !== 'finish');
   caption();
@@ -170,19 +178,55 @@ const webcam = new WebcamController(document.querySelector('video')!, el('overla
     if (state === 'live') run.observe(i);
   },
   onTelemetry(t) {
-    if (t.detected) lastSeen = performance.now();
+    const now = performance.now();
+    if (t.detected) lastSeen = now;
+    const modeLabel = t.supportsArmActions ? 'POSE' : 'FAST (LOW ACC)';
+    const devStats =
+      DEV_TOOLS && t.active && t.avgProcessMs > 0
+        ? ' · ' + t.avgProcessMs.toFixed(1) + 'ms · ' + t.fps + 'fps'
+        : '';
     text(
       'tracker',
-      (t.supportsArmActions ? 'POSE' : 'AUTO ARMS') +
+      modeLabel +
+        devStats +
         ' / ' +
         (t.detected ? t.lastTriggerLabel || 'READY' : 'FINDING YOU'),
     );
+    // Gradually reduce Three.js rendering cost first if Pose GPU is overloaded;
+    // only offer a manual switch to faster/lower-accuracy tracking as a last resort.
+    if (
+      state === 'live' &&
+      t.active &&
+      t.engine === 'pose-lite-gpu' &&
+      t.avgProcessMs > 0 &&
+      now - camStartedAt > 3000
+    ) {
+      const limit = qualityStep === 0 ? 22 : qualityStep === 1 ? 24 : 25;
+      if (t.avgProcessMs > limit) {
+        if (highLatencySince === 0) highLatencySince = now;
+        const elapsedSlow = now - highLatencySince;
+        if (qualityStep === 0 && elapsedSlow >= 2500) {
+          qualityStep = 1;
+          world.setQualityScale(0.75);
+          highLatencySince = 0;
+        } else if (qualityStep === 1 && elapsedSlow >= 3500) {
+          qualityStep = 2;
+          world.setQualityScale(0.55);
+          highLatencySince = 0;
+        } else if (qualityStep >= 2 && elapsedSlow >= 3500 && !fallbackOffered) {
+          fallbackOffered = true;
+          show('fallbackBtn', true);
+        }
+      } else if (t.avgProcessMs < 16) {
+        highLatencySince = 0;
+      }
+    }
     if (state === 'live' && t.detected && run.lane !== t.lane)
       run.action({
         kind: 'lane',
         lane: t.lane,
         source: 'webcam',
-        timestampMs: performance.now(),
+        timestampMs: now,
       });
   },
   onCalibrationProgress(p, found) {
@@ -215,9 +259,23 @@ async function calibrate(resume: boolean) {
       setState('live');
       pause(true);
     } else setState('home');
-    text('status', 'Camera unavailable. Allow access on localhost or use keyboard.');
+    if (webcam.poseFailed) {
+      text(
+        'status',
+        'Pose GPU could not start on this device. Use keyboard or switch to faster (low accuracy) mode.',
+      );
+      show('homeFallback', true);
+    } else {
+      text('status', 'Camera unavailable. Allow camera access in your browser or use keyboard.');
+      show('homeFallback', false);
+    }
     return;
   }
+  camStartedAt = performance.now();
+  highLatencySince = 0;
+  fallbackOffered = false;
+  show('fallbackBtn', false);
+  show('homeFallback', false);
   show('camView', true);
   webcam.beginCalibration(1100);
 }
@@ -286,25 +344,61 @@ click('recal', () => void calibrate(true));
 el<HTMLInputElement>('sensitivity').oninput = (e) =>
   webcam.setSensitivity(Number((e.target as HTMLInputElement).value));
 click('restart', begin);
-click('timing', () => {
-  const data = JSON.stringify(
-    {
-      mode,
-      pace: run.pace,
-      seed: run.seed,
-      seconds: run.t,
-      input: webcam.isActive ? webcam.currentEngine : 'keyboard',
-      entries: run.timing.entries,
-    },
-    null,
-    2,
-  );
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
-  a.download = 'blackout-timing-' + Date.now() + '.json';
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+async function switchToLowAccuracy() {
+  fallbackOffered = false;
+  show('fallbackBtn', false);
+  show('homeFallback', false);
+  await webcam.setEngine('turbo-cv');
+  if (state === 'home') {
+    sound.start();
+    void calibrate(false);
+    return;
+  }
+  run.assisted = true;
+  if (webcam.isActive) {
+    void calibrate(true);
+  }
+}
+click('fallbackBtn', () => void switchToLowAccuracy());
+click('homeFallback', () => void switchToLowAccuracy());
+click('poseBtn', () => {
+  void (async () => {
+    qualityStep = 0;
+    highLatencySince = 0;
+    fallbackOffered = false;
+    world.setQualityScale(1);
+    const ok = await webcam.setEngine('pose-lite-gpu');
+    if (ok) {
+      run.assisted = false;
+      camStartedAt = performance.now();
+      show('poseBtn', false);
+      void calibrate(true);
+    }
+  })();
 });
+if (DEV_TOOLS) {
+  click('timing', () => {
+    const data = JSON.stringify(
+      {
+        mode,
+        pace: run.pace,
+        seed: run.seed,
+        seconds: run.t,
+        input: webcam.isActive ? webcam.currentEngine : 'keyboard',
+        entries: run.timing.entries,
+      },
+      null,
+      2,
+    );
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
+    a.download = 'blackout-timing-' + Date.now() + '.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  });
+} else {
+  el('timing').remove();
+}
 click('exit', () => {
   token++;
   webcam.cancelCalibration();
@@ -524,18 +618,28 @@ function frame(now: number) {
   }
   world.render(run, time, state === 'intro' ? elapsed : null, elapsed);
 }
+async function loadPhysics(): Promise<Physics> {
+  const res = fetch('/flight.wasm');
+  const wasm =
+    typeof WebAssembly.instantiateStreaming === 'function'
+      ? await WebAssembly.instantiateStreaming(res).catch(async () =>
+          WebAssembly.instantiate(await (await fetch('/flight.wasm')).arrayBuffer()),
+        )
+      : await WebAssembly.instantiate(await (await res).arrayBuffer());
+  return wasm.instance.exports as unknown as Physics;
+}
 async function init() {
   for (const id of ['cam', 'kb']) el<HTMLButtonElement>(id).disabled = true;
   try {
     world = new Scene(el('view'));
-    const wasm = await WebAssembly.instantiate(await (await fetch('/flight.wasm')).arrayBuffer());
-    physics = wasm.instance.exports as unknown as Physics;
-    await world.ready;
+    [physics] = await Promise.all([loadPhysics(), world.ready]);
     run = new Run(physics, 'Story');
     world.title(run, hero);
     ready = true;
     for (const id of ['cam', 'kb']) el<HTMLButtonElement>(id).disabled = false;
     text('status', 'Pose GPU  /  Camera stays on this device');
+    // Warm up Pose GPU WASM & model in the background so camera startup is near-instant.
+    webcam.preloadEngine();
     requestAnimationFrame(frame);
   } catch (err) {
     text('status', 'Could not load the 3D scene. Check WebGL 2 and reload.');

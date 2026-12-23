@@ -1,4 +1,5 @@
 import './styles.css';
+import { DEV_TOOLS } from './devTools';
 import { SoundEffects } from './game/audio';
 import { GameEngine } from './game/gameEngine';
 import { WebcamController } from './tracking/webcamController';
@@ -265,13 +266,20 @@ btnCameraToggle.addEventListener('click', () => {
   }
 });
 
-btnRecordDiag.addEventListener('click', () => {
-  if (webcam.recordingActive) {
-    webcam.stopDiagnosticRecording();
-  } else {
-    void webcam.startDiagnosticRecording(10000);
-  }
-});
+if (!DEV_TOOLS) {
+  btnRecordDiag.classList.add('hidden');
+  recordStatus.classList.add('hidden');
+} else {
+  btnRecordDiag.addEventListener('click', () => {
+    if (webcam.recordingActive) {
+      webcam.stopDiagnosticRecording();
+    } else {
+      void webcam.startDiagnosticRecording(10000);
+    }
+  });
+}
+
+webcam.preloadEngine();
 
 btnRecalibrate.addEventListener('click', () => {
   if (!webcam.isActive) return;

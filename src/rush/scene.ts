@@ -137,6 +137,7 @@ export class Scene {
   sky = new T.Texture();
   heroes!: Figure[];
   ready: Promise<void>;
+  private qualityScale = 1;
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new T.WebGLRenderer({
       canvas,
@@ -179,7 +180,7 @@ export class Scene {
     this.cutoff.add(gate);
     this.ready = Promise.all([
       characters(),
-      new T.ImageLoader().loadAsync('/sky.png'),
+      new T.ImageLoader().loadAsync('/sky.webp'),
       facadesReady,
     ]).then(([[miles, gwen, goblin, ock], sky]) => {
       this.sky.image = sky;
@@ -191,10 +192,17 @@ export class Scene {
     });
     this.resize();
   }
+  setQualityScale(scale: number) {
+    const clamped = Math.max(0.5, Math.min(1, scale));
+    if (Math.abs(clamped - this.qualityScale) < 0.01) return;
+    this.qualityScale = clamped;
+    this.resize();
+  }
   resize() {
     const w = innerWidth,
       h = innerHeight;
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.65, Math.sqrt(3400000 / (w * h))));
+    const baseDpr = Math.min(devicePixelRatio, 1.65, Math.sqrt(3400000 / (w * h)));
+    this.renderer.setPixelRatio(Math.max(0.75, baseDpr * this.qualityScale));
     this.renderer.setSize(w, h, false);
     this.cam.aspect = w / h;
     const crop = Math.min(1, ((w / h) * 9) / 16);

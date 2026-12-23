@@ -87,7 +87,7 @@ function batch(root: T.Group) {
 }
 const distant = [0, 1, 2, 3].map((id) => new T.MeshBasicMaterial({ map: facade(id) }));
 const atlas = new T.Texture();
-export const facadesReady = new T.ImageLoader().loadAsync('/facades.png').then((image) => {
+export const facadesReady = new T.ImageLoader().loadAsync('/facades.webp').then((image) => {
   atlas.image = image;
   for (const w of walls) w.map!.needsUpdate = true;
 });
