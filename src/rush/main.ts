@@ -74,7 +74,9 @@ function setState(s: State) {
   el('camView').classList.toggle('large', s === 'calibrate');
   el('panel').className =
     s === 'calibrate' ? 'calibrating' : s === 'finish' && run?.victory ? 'won' : '';
-  show('timing', DEV_TOOLS && (s === 'pause' || s === 'finish') && run.timing.entries.length > 0);
+  if (DEV_TOOLS) {
+    show('timing', (s === 'pause' || s === 'finish') && run.timing.entries.length > 0);
+  }
   show('settings', s === 'pause' && webcam.isActive);
   show('poseBtn', s === 'pause' && webcam.isActive && webcam.currentEngine === 'turbo-cv');
   show('fallbackBtn', fallbackOffered && webcam.currentEngine === 'pose-lite-gpu' && s === 'live');
@@ -397,7 +399,7 @@ if (DEV_TOOLS) {
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   });
 } else {
-  el('timing').remove();
+  el('timing')?.remove();
 }
 click('exit', () => {
   token++;
