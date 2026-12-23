@@ -1,10 +1,8 @@
 import { FilesetResolver, PoseLandmarker } from '@mediapipe/tasks-vision';
 import type { ArmKinematics, BodySample, LandmarkPoint } from '../types';
 
-const WASM_BASE_URL =
-  'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/wasm';
-const POSE_LITE_MODEL_URL =
-  'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task';
+const WASM_BASE_URL = '/mediapipe/wasm';
+const POSE_LITE_MODEL_URL = '/mediapipe/pose_landmarker_lite.task';
 
 function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
@@ -43,12 +41,17 @@ function elbowAngleDeg(a: Vec3Like, b: Vec3Like, c: Vec3Like): number {
 export class PoseLiteTracker {
   private landmarker: PoseLandmarker | null = null;
   private initPromise: Promise<void> | null = null;
+  private delegate: 'GPU' | 'CPU' | null = null;
   private lastVideoTime = -1;
   private lastTimestampMs = 0;
   private lastSample: BodySample | null = null;
 
   get isReady(): boolean {
     return this.landmarker !== null;
+  }
+
+  get activeDelegate(): 'GPU' | 'CPU' | null {
+    return this.delegate;
   }
 
   async init(): Promise<void> {
@@ -69,6 +72,7 @@ export class PoseLiteTracker {
           minPosePresenceConfidence: 0.45,
           minTrackingConfidence: 0.45,
         });
+        this.delegate = 'GPU';
       } catch {
         this.landmarker = await PoseLandmarker.createFromOptions(vision, {
           baseOptions: {
@@ -81,6 +85,7 @@ export class PoseLiteTracker {
           minPosePresenceConfidence: 0.45,
           minTrackingConfidence: 0.45,
         });
+        this.delegate = 'CPU';
       }
     })();
 

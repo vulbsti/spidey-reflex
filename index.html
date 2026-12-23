@@ -37,6 +37,9 @@
         <button class="primary" id="cam">Start with webcam</button><button id="kb">Keyboard</button>
       </div>
       <p id="status" role="status">Preparing the skyline…</p>
+      <button id="homeFallback" class="fallback-btn" hidden>
+        Switch to faster (low accuracy) mode
+      </button>
       <div class="links">
         <button id="help">How to play</button><button id="introToggle">Intro on</button
         ><a href="classic.html">Classic runner ↗</a>
@@ -78,6 +81,9 @@
       <video muted autoplay playsinline></video
       ><canvas id="overlay" width="320" height="240"></canvas>
       <div id="tracker"></div>
+      <button id="fallbackBtn" class="fallback-btn" hidden>
+        Slow tracking · Switch to faster (low accuracy)
+      </button>
     </div>
     <div id="hud" hidden>
       <div class="strip">
@@ -112,6 +118,7 @@
             <input type="range" id="sensitivity" min=".65" max="1.5" step=".05" value="1"
           /></label>
           <button id="recal">Recalibrate</button>
+          <button id="poseBtn" hidden>Use Pose GPU</button>
         </div>
         <div class="row">
           <button id="resume" class="primary">Resume</button><button id="restart">Restart</button

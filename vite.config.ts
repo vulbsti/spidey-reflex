@@ -50,14 +50,68 @@ function diagnosticRecorderPlugin(): Plugin {
   };
 }
 
+const MEDIAPIPE_WASM_FILES = [
+  'vision_wasm_internal.js',
+  'vision_wasm_internal.wasm',
+  'vision_wasm_nosimd_internal.js',
+  'vision_wasm_nosimd_internal.wasm',
+];
+
+function mediapipeWasmPlugin(): Plugin {
+  const srcDir = path.resolve(
+    process.cwd(),
+    'node_modules/@mediapipe/tasks-vision/wasm'
+  );
+  let outDir = path.resolve(process.cwd(), 'dist');
+
+  return {
+    name: 'reflex-mediapipe-wasm',
+    configResolved(config) {
+      outDir = path.resolve(config.root, config.build.outDir);
+    },
+    configureServer(server) {
+      server.middlewares.use('/mediapipe/wasm', (req, res, next) => {
+        const cleanName = path.basename((req.url ?? '').split('?')[0]);
+        if (!MEDIAPIPE_WASM_FILES.includes(cleanName)) {
+          next();
+          return;
+        }
+        const filePath = path.join(srcDir, cleanName);
+        if (!fs.existsSync(filePath)) {
+          next();
+          return;
+        }
+        res.setHeader(
+          'Content-Type',
+          cleanName.endsWith('.wasm')
+            ? 'application/wasm'
+            : 'application/javascript; charset=utf-8'
+        );
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        fs.createReadStream(filePath).pipe(res);
+      });
+    },
+    closeBundle() {
+      const targetDir = path.join(outDir, 'mediapipe/wasm');
+      fs.mkdirSync(targetDir, { recursive: true });
+      for (const file of MEDIAPIPE_WASM_FILES) {
+        const from = path.join(srcDir, file);
+        if (fs.existsSync(from)) {
+          fs.copyFileSync(from, path.join(targetDir, file));
+        }
+      }
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [diagnosticRecorderPlugin()],
+  plugins: [diagnosticRecorderPlugin(), mediapipeWasmPlugin()],
   server: {
     port: 5173,
     open: false,
   },
   build: {
     target: 'es2022',
-    rollupOptions: { input: ["index.html", "classic.html"] },
+    rollupOptions: { input: ['index.html', 'classic.html'] },
   },
 });
