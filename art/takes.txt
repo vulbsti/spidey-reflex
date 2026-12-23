@@ -1,0 +1,185 @@
+# On the same channel
+physics1 Gwen [surprised] You got a B in physics?
+physics2 Miles [defensive] Apparently “watch this” isn’t proof.
+plates1 Gwen [rushed] Dad clocked him at ninety. Plates?
+plates2 Miles [incredulous] On a GLIDER?!
+plates3 Gwen [deadpan] Okay, that’s two tickets.
+shoulder1 Gwen [stifling a laugh] Was that the shoulder thing?
+shoulder2 Miles [snappy, sarcastic] It’s smoother when I’m standing still.
+mami1 Miles [quick, sheepish] Mami!
+mami2 Miles [quick, sheepish] Should’ve gone invisible.
+mami3 Gwen [amused] Miles, half of Queens heard you.
+band1 Gwen [suddenly excited] Hey! You free Thursdays?
+band2 Miles [delighted, rushed] Wait, am I in the band?!
+band3 Gwen [deadpan] You’re moving my drums.
+drums1 Miles [wary] How many drums are we talking?
+drums2 Gwen [brisk, amused] How much can you lift?
+bugle1 Gwen [amused] Oh, we made the Bugle.
+bugle2 Miles [resigned] “Menace”?
+bugle3 Gwen [proudly] “Menaces.”
+fridge1 Miles [bright, conversational] Ma put the headline on the fridge.
+fridge2 Gwen [warmly] Can she send me a picture?
+photo1 Gwen [bright, conversational] Please tell me you got that.
+photo2 Miles [sheepish] I got my thumb and most of Queens.
+pass1 Gwen [brisk, amused] You trying to pass me?
+pass2 Miles [brisk, amused] Yeah, casually.
+disarm1 Miles [frustrated] Can’t we just disarm the guy?
+disarm2 Gwen [quickly] Start on the left. We’ll meet in the middle.
+breath1 Miles [quick, matter of fact] You’re counting my breaths.
+breath2 Gwen [brisk, curious] You want me to stop?
+breath3 Miles [short, firm] No.
+# Opening, chapter cues and finish
+screen Miles [worried] Gwen? Midtown’s dark.
+wave Gwen [urgent] The surge! It’s headed for the hospital.
+grid Miles [alarmed] Goblin! He’s covering for Ock!
+drain Gwen [focused] Ock’s feeding the grid into that rift.
+mission Miles [rushed] Oscorp Tower. The cutoff’s on the roof.
+go Gwen [firm] Split up. One of us has to get through.
+crane Miles [shocked] Ock just ripped out a whole crane!
+canyon Gwen [trying to stay calm] Hospital’s on backup. We’ve still got time.
+train Gwen [urgent] Take the express. Watch the next roof.
+broadway Miles [worried] Broadway’s dark. Come on, come on…
+tower Gwen [urgent] There! Oscorp! Get to the rooftop cutoff!
+win Miles [quick, matter of fact] Gwen? The hospital?
+reply Gwen [relieved] Lights are on. [voice brightens] They’re ALL on.
+call Miles [quick, matter of fact] Okay. I gotta call my mom.
+# Collisions
+mGlider Miles [indignant] That’s a school zone!
+mGlider2 Miles [brisk, indignant] I just sewed that up!
+mPaint Miles [crisp, deadpan] Cool. Now I taste purple.
+mLicense Miles [brisk, indignant] Do you even have a license?
+gGlider Gwen [annoyed] Hey! I’m swinging here!
+gGlider2 Gwen [quick, mock offended] You picked the WHITE part.
+gPaint Gwen [snappy, sarcastic] That better be paint.
+gSignal Gwen [sarcastic] Nice turn signal, Goblin.
+mArm Miles [brisk, indignant] Doc! Quit stretching the neck out!
+mArm2 Miles [snappy, sarcastic] Spider-sense? Little earlier, man.
+mHand Miles [rushed] I said ONE hand!
+mClaw Miles [quick, mock offended] Okay. Who high-fives with a claw?
+gArm Gwen [brisk, indignant] Let go of the hood!
+gArm2 Gwen [brisk, indignant] Which one of you did that?
+gHand Gwen [annoyed] Four arms. Zero personal space.
+gClaw Gwen [snappy, sarcastic] Octavius. We talked about hugging.
+mGap Miles [incredulous] Who put an alley there?!
+mGap2 Miles [checking] Phone’s good. [uncertain] How’s my face?
+mRoof Miles [baffled] Did that roof just quit?
+mSidewalk Miles [crisp, deadpan] The sidewalk blinked first.
+gGap Gwen [snappy, sarcastic] That was a vocal warm-up.
+gGap2 Gwen [annoyed] That’s my kick drum foot!
+gRoof Gwen [crisp, deadpan] That landing stays between us.
+gSidewalk Gwen [crisp, deadpan] Yep. Found the ground.
+mWeb Miles [quick, mock offended] Oh, we’re on YOUR schedule.
+mWeb2 Miles [quick, overly polite] Thank you, other web.
+mSupport Miles [quick, mock offended] That was my emotional support web.
+mLate Miles [fast, playful] Oh, NOW the web comes out.
+gWeb Gwen [rhythmically] One, two, three, thwip! Remember?
+gWeb2 Gwen [crisp, deadpan] That one took a year off.
+gSupport Gwen [sheepish] Off by a beat. Don’t tell my band.
+gLate Gwen [wry] That’s why I bring a spare.
+mDrone Miles [amazed] I got dodged by a toaster?!
+mDrone2 Miles [sheepish] I was aiming for the air.
+mDoubleMiss Miles [fast, playful] Oh, they’re friends!
+mTripleMiss Miles [brisk, indignant] There’s a THIRD one?!
+gDrone Gwen [embarrassed] That was air. I hit air.
+gDrone2 Gwen [surprised] Did it just flinch?
+gDoubleMiss Gwen [brisk, indignant] I missed the TWO?!
+gTripleMiss Gwen [snappy, sarcastic] Should’ve counted to three.
+mRail Miles [brisk, indignant] Right in the shins!
+mRail2 Miles [snappy, sarcastic] Okay, next time I’m jumping.
+gRail Gwen [crisp, deadpan] Oh, good. Matching bruises.
+gRail2 Gwen [quick, mock offended] I liked those knees.
+mSave Miles [crisp, deadpan] Totally meant to do that.
+mSave2 Miles [quick, mock offended] Please say you missed that.
+gSave Gwen [quick, sheepish] Nobody saw that. Except Midtown.
+gSave2 Gwen [snappy, sarcastic] I’m gonna feel that at rehearsal.
+mLow Miles [quick, matter of fact] Gwen? Keep talking, okay?
+mLow2 Miles [quick, matter of fact] Can you stay on the line?
+gLow Gwen [quick, matter of fact] Miles, stay on with me.
+gLow2 Gwen [quick, matter of fact] Give me a second, Miles.
+# Success and recovery
+mSwing Miles [bright, excited] I LOVE this part!
+mSky Miles [bright, conversational] I can see my school from here!
+mRecord Miles [shouting] Ganke, tell me you’re recording!
+mAir Miles [thrilled] Yo! Look how small the cars are!
+mTrain Miles [announcer voice] Stand clear of the closing— [startled] whoa!
+mRetry Miles [fast, playful] Please, please, please. YES!
+gSwing Gwen [bright, conversational] Okay, again!
+gSky Gwen [gleeful] I think I just scared a pigeon.
+gRecord Gwen [bright, conversational] Oh, wow. You seeing this?
+gAir Gwen [excited] Yeah! That’s how you skip traffic!
+gTrain Gwen [breezy] See you at the next stop!
+gRetry Gwen [bright, conversational] There you are.
+mDuck Miles [brisk, amused] Missed by a hair. I felt it.
+mDuck2 Miles [brisk, amused] You gotta aim lower, Doc!
+mVault Miles [delighted] Double Dutch, Doc? Get another arm in!
+mVault2 Miles [bright, conversational] Oh, gym class paid off!
+gDuck Gwen [teasing] Doc, you missed a spot.
+gDuck2 Gwen [snappy, sarcastic] Good day for short hair.
+gVault Gwen [snappy, sarcastic] Oh, he’s doing jump rope now.
+gVault2 Gwen [snappy, sarcastic] Little higher. I need the practice.
+mPunch Miles [surprised] That one’s in Jersey!
+mPunch2 Miles [gleeful] Yo, I found the off switch!
+mDouble Miles [playful] Bap, bap! [sheepish] Sorry. Sound effects.
+mDouble2 Miles [excited] Did you hear that second one?!
+mTriple Miles [fast, playful] One, two, THREE!
+mTriple2 Miles [bright, conversational] I got the whole family!
+gPunch Gwen [crisp, deadpan] Try turning it back on.
+gPunch2 Gwen [satisfied] Found the mute button.
+gDouble Gwen [brisk] Nice kick. Terrible snare.
+gDouble2 Gwen [fast, playful] Oh, that was right on beat!
+gTriple Gwen [energetic] And that’s a drum fill!
+gTriple2 Gwen [proud] Three hits. One breath.
+mDodge Miles [gleeful] He bought the fake!
+mDodge2 Miles [bright, conversational] Dude, he leaned with me!
+gDodge Gwen [bright] Bye, Norman!
+gDodge2 Gwen [amused] He’s gonna need a wider turn.
+mHeart Miles [bright, conversational] Okay. I can feel my legs again.
+mHeart2 Miles [bright, conversational] I’m here. I’m okay.
+gHeart Gwen [bright, conversational] Hey. Got my second wind.
+gHeart2 Gwen [bright, conversational] Okay. I’ve got my feet back.
+mClean Miles [proud] Hey, Gwen. Still got both shoes!
+gReply Gwen [brisk, amused] New personal best.
+gClean Gwen [brisk, amused] How’s the view back there?
+mReply Miles [fast, playful] A lot of pink. Very fast pink.
+# Villains and successful escapes
+ock1 Octavius [smug] I’ve calculated your next move.
+mMath Miles [fast, playful] Next time, tell me. I was guessing!
+gMath Gwen [mock stern] Show your work, Octavius.
+ock2 Octavius [dismissive] One arm should be sufficient.
+mSnitch Miles [gleeful] I’m telling the other three.
+gSnitch Gwen [brisk, amused] Then why’d you bring the whole band?
+ock3 Octavius [menacing] The grid is mine, spider.
+mBill Miles [innocently] So you’re paying the bill?
+gBill Gwen [mock serious] Great. You’re on hold with Con Ed.
+ock4 Octavius [confident] There’s nowhere left to run.
+mJumpBack Miles [amused] Good thing I brought webs.
+gJumpBack Gwen [crisp, deadpan] Funny. Still running.
+ock5 Octavius [condescending] You’re falling behind.
+mGrade Miles [exasperated] You sound like my guidance counselor.
+gGrade Gwen [bright, conversational] And you’re rushing the tempo.
+ock6 Octavius [impatient] Hold still for once!
+mStill Miles [brisk, amused] Ma’s been asking for years!
+gStill Gwen [dryly] Sure. You first.
+ock7 Octavius [furious] Stop touching my equipment!
+ock8 Octavius [scornful] Predictable. So predictable.
+ock9 Octavius [coldly] An amusing little experiment.
+ock10 Octavius [triumphant] Right where I wanted you!
+ock11 Octavius [impatient] Enough of these acrobatics!
+ock12 Octavius [quiet menace] Let’s test those reflexes.
+gob2 Goblin [gloating] Hear that engine? Look up!
+mEngine Miles [concerned] Is it supposed to cough like that?
+gEngine Gwen [crisp, deadpan] You’re a little flat, Norman.
+gob1 Goblin [gleeful] A little low for a flying lesson!
+mLesson Miles [amused] You validate parking?
+gLesson Gwen [brisk, amused] Save it for the pigeons.
+gob3 Goblin [shouting] Let’s see you dodge this one!
+mEasy Miles [bright, conversational] Can you see me from back there?
+gEasy Gwen [bright] Want that in slow motion?
+gob4 Goblin [cackling] Smile for the cameras!
+mCamera Miles [alarmed] Wait, is this live?!
+gCamera Gwen [wry] Jameson’s gonna love that.
+gob5 Goblin [menacing] End of the line, spider!
+gob6 Goblin [taunting] That the best the city’s got?
+gob7 Goblin [gleeful] Here comes the express!
+gob8 Goblin [shouting] Heads up, web-head!
+mAir2 Miles [bright, conversational] I just passed my own subway!

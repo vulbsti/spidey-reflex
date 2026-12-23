@@ -6,6 +6,8 @@ import { cardioPhase, preview, targets, usesCardio, yellow, type Pace } from './
 import { Scene } from './scene';
 import { Score } from './sound';
 import lines from './lines.json';
+import duration from './durations.json';
+import { DialogueHistory } from './dialogue';
 
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const show = (id: string, on: boolean) => {
@@ -24,6 +26,7 @@ let state: State = 'home',
   mode: Mode = 'Story',
   hero = 0,
   intro = true;
+const dialogueHistory = new DialogueHistory();
 let attempt = 0;
 let voiceWait = 0;
 let time = 0,
@@ -38,14 +41,15 @@ const bestKey = () => {
   const workout = mode === 'Workout' ? '-' + run.pace + '-' + run.duration : '';
   return 'reflex-blackout-' + version + '-' + mode + workout;
 };
-const queue: [number, Line][] = [
-  [0.06, 'screen'],
-  [2.28, 'wave'],
-  [4.42, 'grid'],
-  [6.9, 'drain'],
-  [9.3, 'mission'],
-  [12.18, 'go'],
-];
+function cues(ids: Line[], start: number, gap: number): [number, Line][] {
+  return ids.map((id) => {
+    const at = start;
+    start += duration[id] + gap;
+    return [at, id];
+  });
+}
+const queue = cues(['screen', 'wave', 'grid', 'drain', 'mission', 'go'], 0.06, 0.18);
+const ending = cues(['reply', 'call'], duration.win + 0.22, 0.36);
 function caption(id?: Line) {
   show('speech', !!id);
   if (id) text('speech', lines[id].join('   /   '));
@@ -141,10 +145,12 @@ function begin() {
     mode === 'Workout' ? Number(el<HTMLSelectElement>('minutes').value) * 60 : 360,
     attempt++,
     selectedPace(),
+    dialogueHistory,
   );
   run.hero = hero;
   run.assisted = webcam.isActive && webcam.currentEngine === 'turbo-cv';
   run.onSound = (s) => sound.effect(s);
+  run.voiceBusy = () => sound.isSpeaking;
   run.onLine = (id) => sound.say(id);
   time = 0;
   setState(run.cardio && intro ? 'intro' : 'live');
@@ -458,10 +464,10 @@ function frame(now: number) {
   // Give a late-starting recording time to finish before the next cut.
   // A stalled media request must never lock the player in the opening.
   if (
-    state === 'intro' &&
+    (state === 'intro' || (state === 'finish' && run.victory)) &&
     sound.isSpeaking &&
     voiceWait < 1 &&
-    queue.some(([at]) => elapsed < at && elapsed + dt >= at)
+    (state === 'intro' ? queue : ending).some(([at]) => elapsed < at && elapsed + dt >= at)
   ) {
     voiceWait += dt;
     return;
@@ -471,15 +477,19 @@ function frame(now: number) {
   elapsed += dt;
   if (state === 'finish') {
     if (!run.victory) {
-      if (elapsed > 3.2) caption();
+      if (run.line && elapsed > duration[run.line] + 0.35) caption();
       return;
     }
-    if (elapsed > 7) return;
-    if (elapsed - dt < 3.5 && elapsed >= 3.5) {
-      caption('reply');
-      sound.say('reply');
+    const end = ending[1][0] + duration.call + 0.4;
+    if (elapsed > end) {
+      caption();
+      return;
     }
-    if (elapsed > 6) caption();
+    for (const [at, id] of ending)
+      if (elapsed >= at && elapsed - dt < at) {
+        caption(id);
+        sound.say(id);
+      }
   } else {
     if (state === 'intro') {
       sound.update(run, elapsed);

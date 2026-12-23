@@ -68,11 +68,13 @@ Run `npm test` and `npm run build`. The tests replay Story and both Cardio rail 
 
 **Neightwatcher** supplies the opening, chase and victory. The chase runs at 104 BPM with a stronger bass line. The drums and bass drop back during a swing and return when you land. Both layers drop under speech. The last minute of Story and Cardio uses the final 26 bars. Gameplay runs on its own clock so a player can still clear every obstacle with sound off. See the [music build notes](../../src/rush/music/README.md) for the source arrangement and optional custom cues.
 
-[Earlier scripted chase sample](chase-preview.mp3) · This predates the current Miles voice, route and music.
+[Play the 26-second Eleven v4 sampler](v4-preview.mp3) · Short reactions and two exchanges from Cardio, mixed over Neightwatcher. In a run, each depends on what happens on the rooftops.
 
-The game ships with 47 locally played ElevenLabs recordings. The voices are Andray for Miles, Jessica for Gwen, Harry for Goblin and George for Octavius. **Read the [voice and tone guide](voice-guide.md) before writing or recording dialogue.** All lines have subtitles. They work without an account or runtime voice requests. The music and chase effects drop in volume during speech. In a clean run, listen for Octavius predicting your next move. Clear his low arm to get a comeback. Miss it and the active hero reacts to the hit. The next attempt rotates the lines.
+The cast has 180 local recordings with subtitles. Andray and Jessica have 80 lines each as Miles and Gwen. Harry has eight as Goblin and George has twelve as Octavius. Playback needs no API key. The music and chase effects drop under speech.
 
-To regenerate a line, run `art/voices.py` from a scratch directory containing a copy of `src/rush/lines.json` with the desired entries. Set `ELEVENLABS_API_KEY` in the process environment. The script only generates missing files in `vo/`. Match the new take to the shipped volume (about −20 LUFS and a −2 dB true peak ceiling), check the line against its caption window and copy it to `src/rush/vo/`. Keep credentials outside the repository.
+An early dodge determines whether Octavius gets a comeback or a hit reaction. A clean double punch can get Miles a job moving Gwen’s drums. Listen for the follow-up later in the run. Story avoids repeated gameplay lines. Workout and Endless leave at least eight intervening lines before reusing a clip. Starting over in the same tab keeps recent history. The opening and ending remain scripted.
+
+Read the [voice and tone guide](voice-guide.md) before editing or recording lines.
 
 ### Suno prompts
 

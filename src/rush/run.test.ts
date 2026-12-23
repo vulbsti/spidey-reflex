@@ -2,7 +2,9 @@ import { readFileSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
 import type { Lane, LiveMotionIntent } from '../types';
 import { canJump, isJump, yellow, type Beat } from './route';
-import { Run, targets, phrase, type Physics } from './run';
+import { Run, targets, phrase, type Physics, type Line } from './run';
+import { Dialogue, DialogueHistory } from './dialogue';
+import duration from './durations.json';
 
 const mod = new WebAssembly.Module(readFileSync('public/flight.wasm'));
 const physics = new WebAssembly.Instance(mod).exports as unknown as Physics;
@@ -136,10 +138,10 @@ describe('chase dialogue', () => {
     advance(r, 4.1); // glider
     r.switchHero();
     advance(r, 9.05); // missed short gap
-    expect(played).toEqual(['mGlider', 'gGap']);
+    expect(played).toEqual(['mGlider', 'gLow']);
     advance(r, 11.6);
     expect(r.over).toBe(true);
-    expect(r.line).toBe('gSave');
+    expect(r.line).toBe('gDrone');
   });
   it('saves the comeback for a successful vault and leaves space for the response', () => {
     const clean = drill();
@@ -153,11 +155,19 @@ describe('chase dialogue', () => {
   });
   it('has voice clips for the entire script and plays both villains during a clean mission', async () => {
     const { default: script } = await import('./lines.json');
+    expect(Object.keys(duration).sort()).toEqual(Object.keys(script).sort());
+    expect(Object.values(script).every(([, text]) => !text.includes('['))).toBe(true);
+    expect(Object.values(duration).every((seconds) => seconds > 0 && seconds < 5)).toBe(true);
+    const opening: Line[] = ['screen', 'wave', 'grid', 'drain', 'mission', 'go'];
+    expect(opening.reduce((sum, id) => sum + duration[id] + 0.18, 0.06)).toBeLessThan(16);
     for (const id of Object.keys(script)) {
       expect(readFileSync('src/rush/vo/' + id + '.mp3').length).toBeGreaterThan(1000);
     }
     const run = new Run(physics, 'Story');
-    const log: { at: number; speaker: string; id: string }[] = [];
+    // This shuffled route leaves room for both setups and their callbacks.
+    run.beats = Array.from({ length: 12 }, (_, i) => phrase(i, 'Story', 9)).flat();
+    run.nextPhrase = 12;
+    const log: { at: number; speaker: string; id: Line }[] = [];
     run.onLine = (id) => log.push({ at: run.t, speaker: script[id][0], id });
     trace(run, 360);
     expect(new Set(log.map((l) => l.speaker))).toEqual(
@@ -166,8 +176,132 @@ describe('chase dialogue', () => {
     expect(log.map((l) => l.id)).toEqual(
       expect.arrayContaining(['crane', 'canyon', 'train', 'broadway', 'tower']),
     );
-    for (let i = 1; i < log.length; i++)
-      expect(log[i].at - log[i - 1].at).toBeGreaterThanOrEqual(2.74);
+    for (let i = 1; i < log.length; i++) {
+      const previous = log[i - 1];
+      expect(log[i].at - previous.at).toBeGreaterThanOrEqual(duration[previous.id]);
+    }
+    const ids = log.map((entry) => entry.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids.length).toBeGreaterThanOrEqual(30);
+    for (const [setup, payoff] of [
+      ['bugle3', 'fridge1'],
+      ['band3', 'drums1'],
+    ] as const) {
+      const start = log.find((entry) => entry.id === setup)!;
+      const callback = log.find((entry) => entry.id === payoff)!;
+      expect(callback.at - start.at).toBeGreaterThan(45);
+    }
+  });
+  it('keeps at least eight intervening lines even across immediate retries', () => {
+    const history = new DialogueHistory();
+    const log: Line[] = [];
+    for (let i = 0; i < 10; i++) {
+      const run = new Run(physics, 'Story', 360, i, 'Cardio', history);
+      run.onLine = (id) => log.push(id);
+      advance(run, 13);
+      if (run.line) log.push(run.line); // terminal hit plays on the finish screen
+    }
+    expect(log.length).toBeGreaterThan(10);
+    log.forEach((id, i) => expect(log.slice(Math.max(0, i - 8), i)).not.toContain(id));
+  });
+  it.each([0, 1])('keeps the full Cardio route varied for hero %i', (hero) => {
+    const run = new Run(physics, 'Workout', 1800);
+    run.hero = hero;
+    const log: Line[] = [];
+    run.onLine = (id) => log.push(id);
+    trace(run, 1800);
+    expect(run.hits).toBe(0);
+    expect(new Set(log).size).toBeGreaterThan(40);
+    log.forEach((id, i) => expect(log.slice(Math.max(0, i - 8), i)).not.toContain(id));
+  });
+  it('saves the band invitation for a complete, unassisted double', () => {
+    const r = new Run(physics, 'Workout');
+    const d = new Dialogue(0);
+    const double: Beat = { at: 20, kind: 'punch', width: 0, side: 1, combo: { hit: 2, size: 2 } };
+    r.t = 20;
+    r.streak = 1;
+    d.clear(r, double);
+    expect(r.line).toBeUndefined();
+    r.streak = 2;
+    r.assisted = true;
+    d.clear(r, double);
+    expect(r.line).toBeUndefined();
+    r.assisted = false;
+    d.clear(r, double);
+    expect(r.line).toBe('band1');
+  });
+  it('keeps the last-life check-in quick in Story', () => {
+    const r = new Run(physics, 'Story');
+    const d = new Dialogue(0);
+    r.t = 40;
+    r.hearts = 1;
+    r.streak = 3;
+    d.clear(r, { at: 40, kind: 'slide', width: 0, side: 1 });
+    expect(r.line).toBe('breath1');
+    r.t += duration.breath1 + 0.16;
+    d.update(r);
+    expect(r.line).toBe('breath2');
+    r.t += duration.breath2 + 0.16;
+    d.update(r);
+    expect(r.line).toBe('breath3');
+  });
+  it.each([0, 1])(
+    'spaces out missed sets without last-life dialogue in Workout for hero %i',
+    (hero) => {
+      const r = new Run(physics, 'Workout', 600);
+      r.hero = hero;
+      const hits: number[] = [];
+      const log: Line[] = [];
+      r.onLine = (id) => {
+        log.push(id);
+        if (r.miss === r.t) hits.push(r.t);
+      };
+      advance(r, 600);
+      expect(hits.length).toBeGreaterThan(10);
+      for (let i = 1; i < hits.length; i++)
+        expect(hits[i] - hits[i - 1]).toBeGreaterThanOrEqual(12);
+      expect(log.some((id) => /^(breath|mami|[mg]Low)/.test(id))).toBe(false);
+      const d = new Dialogue(0);
+      const fresh = new Run(physics, 'Workout');
+      fresh.hero = hero;
+      fresh.hearts = 1;
+      fresh.streak = 4;
+      fresh.t = 25;
+      d.clear(fresh, { at: 25, kind: 'swing', side: 1, width: 42 });
+      expect(fresh.line).toBe(hero ? 'photo1' : 'physics1');
+    },
+  );
+  it('waits for late audio and drops interrupted callbacks', () => {
+    const run = new Run(physics, 'Workout');
+    const dialogue = new Dialogue(0);
+    const log: Line[] = [];
+    run.onLine = (id) => log.push(id);
+    const swing: Beat = { at: 20, kind: 'swing', width: 42, side: 1 };
+    run.t = 20;
+    run.streak = 1;
+    dialogue.clear(run, swing);
+    expect(log).toEqual(['physics1']);
+    run.t += duration.physics1 + 0.2;
+    run.voiceBusy = () => true;
+    dialogue.update(run);
+    expect(log).toHaveLength(1);
+    run.voiceBusy = () => false;
+    dialogue.update(run);
+    expect(log[1]).toBe('physics2');
+    const drone: Beat = { at: 50, kind: 'punch', width: 0, side: 1, combo: { hit: 2, size: 2 } };
+    run.t = 50;
+    run.streak = 2;
+    dialogue.clear(run, drone);
+    expect(log[2]).toBe('band1');
+    run.t += 0.5;
+    dialogue.hit(run, swing);
+    run.t += 4;
+    dialogue.update(run);
+    run.t = 120;
+    run.streak = 4;
+    dialogue.clear(run, swing);
+    expect(log).not.toContain('band2');
+    expect(log).not.toContain('drums1');
   });
 });
 

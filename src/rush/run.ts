@@ -12,7 +12,7 @@ import {
   type Pace,
 } from './route';
 import { matchesAction, matchesMotion, Timing } from './timing';
-import { Dialogue } from './dialogue';
+import { Dialogue, DialogueHistory } from './dialogue';
 import type { Lane, LiveMotionIntent, PlayerActionEvent } from '../types';
 import type lines from './lines.json';
 
@@ -76,6 +76,7 @@ export class Run {
   onSound: (
     sound: 'jump' | 'swing' | 'duck' | 'smash' | 'hit' | 'clear' | 'restore' | 'win',
   ) => void = () => {};
+  voiceBusy = () => false;
   onLine: (line: Line) => void = () => {};
   constructor(
     public physics: Physics,
@@ -83,8 +84,9 @@ export class Run {
     public duration = 360,
     attempt = 0,
     readonly pace: Pace = 'Cardio',
+    history?: DialogueHistory,
   ) {
-    this.dialogue = new Dialogue(attempt);
+    this.dialogue = new Dialogue(attempt, history);
     if (mode === 'Endless') this.duration = Infinity;
     this.cardio = usesCardio(mode, pace);
     // Both chases tell the story once. Spread the approach over the timer,
@@ -274,11 +276,12 @@ export class Run {
       this.streak++;
       this.best = Math.max(this.streak, this.best);
       this.lastClear = this.t;
-      if (this.streak % 8 === 0 && this.hearts < 3) {
+      const restored = this.streak % 8 === 0 && this.hearts < 3;
+      if (restored) {
         this.hearts++;
         this.onSound('restore');
       } else this.onSound('clear');
-      this.dialogue.clear(this, b);
+      this.dialogue.clear(this, b, restored);
     } else {
       this.hits++;
       this.streak = 0;
